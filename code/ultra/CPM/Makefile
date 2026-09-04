@@ -5,10 +5,11 @@
 
 all: poloncpm.img
 
-poloncpm.img : cpm22.bin
+poloncpm.img : cpm22.bin TIME.COM
 	rm -f poloncpm.img
 	mkfs.cpm -f polon-2k-8m -b cpm22.bin poloncpm.img
 	cpmcp -f polon-2k-8m poloncpm.img ./filesystem/* 0:
+	cpmcp -f polon-2k-8m poloncpm.img ./time/TIME.COM 0:
 	cpmcp -f polon-2k-8m poloncpm.img ./adventure/adv-B03/* 0:
 	cpmcp -f polon-2k-8m poloncpm.img ./basic/* 0:
 	cpmcp -f polon-2k-8m poloncpm.img ./zork1/* 0:
@@ -41,7 +42,11 @@ bios.p bios.lst: bios.asm
 	
 cpm22.bin: ccp.p bdos.p bios.p
 	p2bin -l '$$00' ccp.p bdos.p bios.p cpm22.bin
+	
+TIME.COM:
+	make -C time
 
 clean:
 	rm -f *.p *.bin *.lst *.img
 	rm -rf ./cpm-2.2
+	make -C time clean
