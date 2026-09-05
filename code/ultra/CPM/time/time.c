@@ -271,14 +271,36 @@ static void rtc_snap(struct rtc_time *t)
     t->week =  rtc_read_w()    & 0x07;
 }
 
+static int rtc_time_equal(const struct rtc_time *a, const struct rtc_time *b)
+{
+    return a->sec  == b->sec  &&
+           a->min  == b->min  &&
+           a->hour == b->hour &&
+           a->day  == b->day  &&
+           a->mon  == b->mon  &&
+           a->year == b->year &&
+           a->week == b->week;
+}
+
+static void rtc_copy_time(struct rtc_time *dst, const struct rtc_time *src)
+{
+    dst->sec  = src->sec;
+    dst->min  = src->min;
+    dst->hour = src->hour;
+    dst->day  = src->day;
+    dst->mon  = src->mon;
+    dst->year = src->year;
+    dst->week = src->week;
+}
+
 static void rtc_read_time(struct rtc_time *out)
 {
     struct rtc_time a, b;
     do {
         rtc_snap(&a);
         rtc_snap(&b);
-    } while (memcmp(&a, &b, sizeof(a)) != 0);
-    *out = b;
+    } while (!rtc_time_equal(&a, &b));
+    rtc_copy_time(out, &b);
 }
 
 /* ---- set: STOP the divider, load every register, resume.
