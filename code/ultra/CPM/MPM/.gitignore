@@ -1,0 +1,7 @@
+build/
+dist/
+mpm.img
+tools/**/__pycache__/
+/MPMLDR.COM
+/MPM.SYS
+/SYSTEM.DAT
