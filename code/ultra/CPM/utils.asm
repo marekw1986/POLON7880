@@ -117,7 +117,6 @@ BLUR1:  RAR
 ; Checks if 32bit values pointed by HL and DE are equal        
 IS32BIT_EQUAL:
     MVI B, 4        		; Set counter for 4 bytes
-    MVI A, 1        		; Assume values are equal (flag set to 1)
 IS32BIT_EQUAL_LOOP:
     LDAX D          		; Load byte from second value (ADDR2)
     CMP M           		; Compare with byte at first value (ADDR1)
@@ -126,7 +125,8 @@ IS32BIT_EQUAL_LOOP:
     INX D           		; Move to next byte in ADDR2
     DCR B           		; Decrement byte counter
     JNZ IS32BIT_EQUAL_LOOP  ; Repeat until all bytes are checked
-    RET             		; Return with A = 1 (equal)
+    MVI A, 1        		; Equal: return A = 1 (A held the last byte compared)
+    RET
 IS32BIT_NOT_EQUAL:
     XRA A        		; Set A = 0 (not equal)
     RET             		; Return

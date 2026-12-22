@@ -40,8 +40,9 @@ bdos.p bdos.lst: bdos.asm
 bios.p bios.lst: bios.asm
 	asl -o bios.p -L -OLIST bios.lst bios.asm -cpu 8080
 	
-cpm22.bin: ccp.p bdos.p bios.p
+cpm22.bin: ccp.p bdos.p bios.p crc.py
 	p2bin -l '$$00' ccp.p bdos.p bios.p cpm22.bin
+	python3 crc.py --patch cpm22.bin || { rm -f cpm22.bin; exit 1; }
 	
 TIME.COM:
 	make -C time

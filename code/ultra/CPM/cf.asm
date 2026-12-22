@@ -9,7 +9,8 @@
 ;   the CF card. Must also be initialised to 0 in CFVAR_INIT in bios.asm.
 ;
 ; CFRSECT_WITH_CACHE_PERFORM:
-;   Added deferred-write flush before evicting BLKDAT for a new LBA.
+;   Flushes a pending deferred write (CFFLUSHDEFFERED) before evicting
+;   BLKDAT for a new LBA.
 ;   Without this, a dirty buffer would be silently overwritten by the
 ;   incoming read, losing the deferred write permanently.
 ;
@@ -19,9 +20,9 @@
 ;   CFLBAx currently holds the NEW (wanted) LBA.
 ;
 ; NEW - CFFLUSHDEFFERED:
-;   Explicitly flushes a pending deferred write. Called by BIOS_WBOOT_PROC
-;   before reloading CCP (so a dirty block is never lost on warm boot) and
-;   by BIOS_WRITE_NEW_TRACK before overwriting BLKDAT with a new block.
+;   The only flush: writes BLKDAT to the dirty block's LBA (PCFLBAx).
+;   Called by CFRSECT_WITH_CACHE on a cache miss, by BIOS_WBOOT_PROC before
+;   reloading CCP, and by BIOS_WRITE before BLKDAT is reused for a new block.
 ;   Returns A=0 on success or if nothing needed flushing.
 ;   Returns A<>0 on write failure; DEFERREDWR is left set on failure so
 ;   the dirty block is not silently treated as safely committed.
@@ -137,8 +138,8 @@ CFRSECT:
 ; Returns A=0 on success (including cache hit), A<>0 on error.
 ;
 ; Cache hit (CFVAL=1 and CFLBAx==PCFLBAx): returns immediately, no card I/O.
-; Cache miss: flushes dirty buffer if DEFERREDWR=1 (using old PCFLBAx via
-;   CFSWAPLBA), then reads the new sector from the card.
+; Cache miss: flushes dirty buffer if DEFERREDWR=1 (CFFLUSHDEFFERED, which
+;   writes to the old PCFLBAx), then reads the new sector from the card.
 ; ---------------------------------------------------------------------------
 CFRSECT_WITH_CACHE:
         LDA CFVAL                       ; is there valid data in buffer?
@@ -154,24 +155,10 @@ CFRSECT_WITH_CACHE:
         RET
 
 CFRSECT_WITH_CACHE_PERFORM:
-        ; Cache miss. Before overwriting BLKDAT with the new block, check
-        ; whether it currently holds a dirty deferred write for the OLD LBA.
-        ; If so, flush it to the card first using the OLD LBA (PCFLBAx).
-        LDA DEFERREDWR
+        ; Write out a pending deferred block before BLKDAT is reused
+        CALL CFFLUSHDEFFERED
         ORA A
-        JZ CFRSECT_WITH_CACHE_PERFORM1  ; nothing pending, go straight to read
-        ; Flush dirty buffer using OLD LBA.
-        ; CFSWAPLBA puts the old LBA (currently in PCFLBA) into CFLBA so
-        ; CFWSECT sends it to the right place, and saves the new wanted LBA
-        ; (currently in CFLBA) into PCFLBA so we can restore it afterward.
-        CALL CFSWAPLBA                  ; CFLBA = dirty block's LBA, PCFLBA = new LBA
-        LXI D, BLKDAT
-        CALL CFWSECT                    ; write dirty buffer to card
-        ORA A
-        JNZ CFRSECT_WITH_CACHE_BAD      ; write failed: propagate error
-        XRA A
-        STA DEFERREDWR                  ; confirmed written: buffer is now clean
-        CALL CFSWAPLBA                  ; restore: CFLBA = new wanted LBA
+        JNZ CFRSECT_WITH_CACHE_BAD      ; still dirty, BLKDAT untouched
 CFRSECT_WITH_CACHE_PERFORM1:
         ; Read new block from card into BLKDAT
         CALL CFSLBA                     ;SET LBA (new wanted LBA now in CFLBA)
@@ -331,23 +318,25 @@ CFSWAPLBA:
         RET
 
 ; ---------------------------------------------------------------------------
-; CFFLUSHDEFFERED - flush pending deferred write if one exists
-; Returns A=0 if nothing to flush, or if flush succeeded.
-; Returns A<>0 on write failure. DEFERREDWR is left set on failure so
-; the dirty block is not silently treated as committed - a later retry
-; via cache eviction or warm boot can still recover it.
+; CFFLUSHDEFFERED - write the deferred block (if any) to the card
+; The block in BLKDAT belongs to PCFLBAx, which may differ from CFLBAx
+; (the current request), so swap them for the write and swap back.
+; Returns A=0 on success (or nothing to do). On error DEFERREDWR stays set,
+; so the data is not lost and the next flush retries it.
+; CFVAL is not checked: an error path may clear it while data is pending.
+; Clobbers A, B, D, E.
 ; ---------------------------------------------------------------------------
 CFFLUSHDEFFERED:
-        LDA CFVAL
-        ORA A
-        RZ                              ; no valid buffer, nothing to flush (A=0)
         LDA DEFERREDWR
         ORA A
-        RZ                              ; no pending write (A=0)
+        RZ                              ; nothing pending (A=0)
+        CALL CFSWAPLBA
         LXI D, BLKDAT
-        CALL CFWSECT                    ; write buffer using current CFLBAx
+        CALL CFWSECT
+        PUSH PSW
+        CALL CFSWAPLBA                  ; restore, success or not
+        POP PSW
         ORA A
-        RNZ                             ; failed: propagate error, leave DEFERREDWR=1
-        XRA A
-        STA DEFERREDWR                  ; success: buffer is now clean
+        RNZ                             ; write failed: keep DEFERREDWR
+        STA DEFERREDWR                  ; A = 0
         RET
