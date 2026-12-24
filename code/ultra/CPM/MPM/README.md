@@ -98,7 +98,25 @@ It reports the number of wrong segments seen, with the first one in detail (whic
 
 `CFTEST.COM` (from `hwtest/cftest.asm`, also on `mpm-test.img`) only reads the card. It reads LBA 0–31 into a reference copy, then 48 more times in each of three ways: in bursts as the XIOS does with the RTC interrupting at 64 Hz, in bursts with interrupts off, and polled before every byte as the CP/M BIOS does with interrupts on. It reports bad sectors, bad bytes and the first bad byte for each. It must run under CP/M 2.2.
 
+`PORTTEST.COM` (from `hwtest/porttest.asm`, also on `mpm-test.img`) is an ordinary program that programs nothing, so it also runs under MP/M, where the 64 Hz tick interrupts it all the time. It reads the 2681 MR2A (40h), the 8259 mask (59h), the CF status register (37h) and a RAM byte over and over, for about a minute each (`PORTTEST n`: n minutes), and counts the reads that differ from the first. It also shows one read of most of 40h–4Fh. Under CP/M it serves as the control.
+
 On the board, a read from the CF card next to an interrupt sometimes returns 00h (CFTEST: a few bad bytes with interrupts on, none with them off). CP/M never enables interrupts, so it never sees this. The MP/M CF driver (`cf_mpm.asm`) therefore masks all 8259 inputs while it talks to the card and restores the mask afterwards. A tick that arrives meanwhile only waits, because the RTC and the DUART keep their request until it is acknowledged.
+
+## Hardware findings
+
+Found while bringing MP/M up on the board (December 2026). See `hardware/cpu_ultra` and `hardware/io_ultra`.
+
+**CF data reads return 00h when an interrupt comes (worked around in software).** CFTEST: with the RTC interrupting at 64 Hz, a few single bytes per 1536 sector reads come back as 00h, in burst and in polled mode alike; with interrupts off there are none. Each bad byte is alone in an otherwise correct sector, so the card's data pointer stays in step: the card counted the read, but the CPU sampled 00h. PORTTEST under MP/M found no wrong reads of the CF status register, the 2681 or the 8259 in about a minute each. The error happens when the read is the instruction during which the interrupt request arrives, the one right before the interrupt is acknowledged. That is what the simulator models (`--cf-glitch`). Masking the 8259 during CF access (`cf_mpm.asm`) removes it.
+
+Likely cause, not yet confirmed on a scope: crosstalk from INT onto IO_RD. The 8259 raises INT asynchronously to the CPU, whenever the RTC asks for a tick. INT and IO_RD are bus pins 32 and 34 (INTA, pin 33, is between them). They run side by side within 2 mm (closest about 1.3 mm) for about 41 mm on the CPU board and 53 mm on the IO board. INTA runs along IO_RD for about 100 mm and 70 mm, 0.9 mm apart. Both boards have a ground pour on one layer only. A short glitch on /IORD during a data-register read would let the card's output drop while the CPU samples. A status read comes from a register and is plausibly re-driven in time; a data read comes from the sector buffer.
+
+To confirm: trigger a scope on INT rising and watch /IORD at the CF connector while CFTEST runs. To fix: slow INT's edge (a series resistor of about 330 Ω–1 kΩ at the 8259 INT pin and about 100 pF to ground at the 8080; INT only drives the 8080's INT input), or route INT/INTA away from IO_RD with a ground guard. After a fix, CFTEST mode 1 must report 0; the 8259 masking can then stay as a safety measure.
+
+**The 2681 is decoded for 40h–47h only.** On the IO board `IC4.B` (74139, enabled by CS_2 = 40h–5Fh) has A = A3 and B = A4. Its Y0 (`UART_CS`) is therefore 40h–47h, and 48h–4Fh select `TIMER_CS`, which is not connected. The 2681's registers 8–15 cannot be reached: channel B (MR/SR/CR/RHR at 48h–4Bh), the input port (4Dh), and the counter start/stop commands (4Eh/4Fh). On the board, reads of 48h–4Fh return the port number itself (an undriven bus). So `NCONS=2` and `TICKSRC=duart` cannot work until this is fixed, although they pass in the simulator, which decodes all 16 registers.
+
+**The 8257's I/O strobes are crossed.** `/I/OR` (pin 1) goes to the bus IO_WR, and `/I/OW` (pin 2) goes to IO_RD. The library pin numbers match the 8257 data sheet. Until DMA is used this only matters for an `OUT` to 20h–2Fh, which would make the 8257 drive the data bus against the CPU. DMA transfers would run in the wrong direction.
+
+**One board's RTC sets its flag too often.** On the first board, the M6242B set its IRQ FLAG about 150–160 times a second instead of 64 (MMUTEST: every interrupt had the flag set, and clearing it worked). The second board ticks at exactly 64 Hz. This is probably a fault on that board (crystal, supply or socket); it is not yet examined.
 
 ## Simulator
 
@@ -110,8 +128,8 @@ python3 tools/sim/mpmtest.py --verbose mpm.img ../cpm22.bin
 
 ## Known limitations
 
-* The build has only been run in the simulator, not on real hardware.
-* The RTC interrupt path (STD.P → 7406 → IR3) has not been tested on the board yet. `TICKSRC=duart` is the fallback.
-* DUART channel B is wired but has not been used yet, which is why `NCONS` defaults to 1.
+* On the board, MP/M runs with the RTC tick (`TICKSRC=rtc`, `NCONS=1`). Verified: MPMLDR, DIR, STAT, MPMSTAT, TOD, PIP with verify (including files bigger than PIP's buffer), MBASIC, Zork I with SAVE/RESTORE, TIME.
+* `NCONS=2` and `TICKSRC=duart` need 2681 registers 8–15, which the board does not decode (see Hardware findings). They are tested in the simulator only.
+* Console input is polled: characters typed while a program is busy with the disk can be lost once the 2681's FIFO is full.
 * The PS/2 keyboard (8042) and the VGA card are not used. A console on them can be added once they exist.
 * The DPB uses DSM = 4063, carried over from the CP/M BIOS, but the cpmtools diskdef implies 4091 blocks. This is the existing CP/M layout and was left unchanged.
