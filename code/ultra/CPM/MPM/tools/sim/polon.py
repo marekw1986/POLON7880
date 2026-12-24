@@ -13,6 +13,7 @@
   - CF card (ports 30H..37H): ATA PIO, LBA, 8-bit data.
 """
 
+import random
 import sys
 from i8080 import CPU, Trap   # noqa: F401  (Trap re-exported)
 
@@ -42,6 +43,12 @@ class CF:
         self.writes = 0
         self.err = 0
         self.wlba = 0
+        # busy time, in status reads: (after a read command, after a
+        # write's data); 0 = an ideal card that is never busy
+        self.busy_rd = 0
+        self.busy_wr = 0
+        self.busy = 0
+        self.rng = random.Random(1)
 
     def lba(self):
         r = self.regs
@@ -57,6 +64,9 @@ class CF:
                 return v
             return 0xFF
         if reg == 7:
+            if self.busy:
+                self.busy -= 1
+                return 0x80
             st = 0x50
             if self.mode in ('r', 'w'):
                 st |= 0x08
@@ -77,6 +87,8 @@ class CF:
                     self.img[off:off + 512] = self.buf
                     self.writes += 1
                     self.mode = None
+                    if self.busy_wr:
+                        self.busy = self.rng.randrange(self.busy_wr + 1)
             return
         if reg == 7:
             self.err = 0
@@ -89,6 +101,8 @@ class CF:
                 self.pos = 0
                 self.mode = 'r'
                 self.reads += 1
+                if self.busy_rd:
+                    self.busy = self.rng.randrange(self.busy_rd + 1)
             elif v == 0x30:
                 l = self.lba()
                 if (l + 1) * 512 > len(self.img):
@@ -300,6 +314,13 @@ class Board:
         self.off_hi = 0
         self.set_latch(0x00)
         self.cf = CF(cfimage)
+        # board fault model: an IN from the CF card right before an
+        # interrupt is acknowledged reads 00H, once in cf_glitch times
+        # (0 = off); hwtest/cftest.asm shows it on the real board
+        self.cf_glitch = 0
+        self.cf_in = False
+        self.cf_glitches = 0
+        self.glitch_rng = random.Random(2)
         self.pic = PIC8259(self)
         self.rtc = RTC6242(self, rtc_cf)
         self.duart = DUART2681(self)
@@ -342,6 +363,7 @@ class Board:
         if port < 0x10:
             return self.rtc.inp(port)
         if 0x30 <= port <= 0x37:
+            self.cf_in = True                   # for the fault model in run()
             return self.cf.inp(port - 0x30)
         if 0x40 <= port <= 0x4F:
             return self.duart.inp(port - 0x40, self.echo)
@@ -371,6 +393,7 @@ class Board:
         step = cpu.step
         for _ in range(n):
             c0 = cpu.cycles
+            self.cf_in = False
             step()
             dt = cpu.cycles - c0
             for s in sers:
@@ -386,5 +409,9 @@ class Board:
                 if lines:
                     addr = pic.vector(lines)
                     if addr is not None:
+                        if (self.cf_in and self.cf_glitch and cpu.r[7]
+                                and self.glitch_rng.randrange(self.cf_glitch) == 0):
+                            cpu.r[7] = 0
+                            self.cf_glitches += 1
                         self.ints += 1
                         cpu.interrupt(addr)

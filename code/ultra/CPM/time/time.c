@@ -23,6 +23,8 @@ unsigned char rtc_read_s1(void)
 {
 #asm
     in a,(0x00)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -31,6 +33,8 @@ unsigned char rtc_read_s10(void)
 {
 #asm
     in a,(0x01)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -39,6 +43,8 @@ unsigned char rtc_read_mi1(void)
 {
 #asm
     in a,(0x02)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -47,6 +53,8 @@ unsigned char rtc_read_mi10(void)
 {
 #asm
     in a,(0x03)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -55,6 +63,8 @@ unsigned char rtc_read_h1(void)
 {
 #asm
     in a,(0x04)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -63,6 +73,8 @@ unsigned char rtc_read_h10(void)
 {
 #asm
     in a,(0x05)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -71,6 +83,8 @@ unsigned char rtc_read_d1(void)
 {
 #asm
     in a,(0x06)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -79,6 +93,8 @@ unsigned char rtc_read_d10(void)
 {
 #asm
     in a,(0x07)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -87,6 +103,8 @@ unsigned char rtc_read_mo1(void)
 {
 #asm
     in a,(0x08)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -95,6 +113,8 @@ unsigned char rtc_read_mo10(void)
 {
 #asm
     in a,(0x09)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -103,6 +123,8 @@ unsigned char rtc_read_y1(void)
 {
 #asm
     in a,(0x0A)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -111,6 +133,8 @@ unsigned char rtc_read_y10(void)
 {
 #asm
     in a,(0x0B)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -119,6 +143,8 @@ unsigned char rtc_read_w(void)
 {
 #asm
     in a,(0x0C)
+    ld l,a
+    ld h,0
     ret
 #endasm
 }
@@ -351,11 +377,21 @@ static void usage(void)
 
 static int parse2(const char *s) { return (s[0]-'0')*10 + (s[1]-'0'); }
 
+/* Leave through 0000H.  Returning from main makes the z88dk runtime
+   set a return code with BDOS 108, which CP/M 2.2 lacks and MP/M II
+   (version 30H, mistaken for CP/M 3) rejects with "Bdos Err". */
+static void quit(void)
+{
+#asm
+    jp 0
+#endasm
+}
+
 int main(int argc, char *argv[])
 {
     if (argc == 1) {
         print_time();
-        return 0;
+        quit();
     }
 
     if (argc == 5 && strcmp(argv[1], "SET") == 0
@@ -371,14 +407,15 @@ int main(int argc, char *argv[])
         if (mo < 1 || mo > 12 || dd < 1 || dd > 31 ||
             hh > 23 || mi > 59 || ss > 59 || wk > 6) {
             printf("value out of range\n");
-            return 1;
+            quit();
         }
         rtc_set_time(yy, mo, dd, hh, mi, ss, wk);
         printf("clock set.\n");
         print_time();
-        return 0;
+        quit();
     }
 
     usage();
-    return 1;
+    quit();
+    return 0;
 }

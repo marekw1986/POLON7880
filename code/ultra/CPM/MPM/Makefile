@@ -3,7 +3,7 @@
 #   make            MPMLDR.COM, MPM.SYS (and SYSTEM.DAT)
 #   make image      mpm.img: the CP/M 2.2 boot disk with MP/M II and the
 #                   programs and games of the CP/M image (../poloncpm.img)
-#   make test-image mpm-test.img: mpm.img plus hardware tests (MMUTEST)
+#   make test-image mpm-test.img: mpm.img plus hardware tests (MMUTEST, RAMTEST, CFTEST)
 #   make map        print the MP/M II memory map
 #   make test       boot the image in the simulator (tools/sim) and check it
 #   make fetch      download the DRI MP/M II V2.1 distribution
@@ -61,7 +61,7 @@ SETTINGS := $(BUILD)/settings.$(strip $(NCONS))-$(strip $(BAUDB))-$(strip $(TICK
 
 .PHONY: all image test-image map fetch test clean distclean
 
-all: MPMLDR.COM MPM.SYS $(BUILD)/MMUTEST.COM
+all: MPMLDR.COM MPM.SYS $(BUILD)/MMUTEST.COM $(BUILD)/RAMTEST.COM $(BUILD)/CFTEST.COM
 
 #--------------------------------------------------------------------------
 # DRI distribution (MP/M II V2.1): GENSYS modules, MPMLDR.COM, utilities
@@ -113,12 +113,19 @@ MPMLDR.COM: $(DIST)/MPMLDR.COM $(BUILD)/ldrbios.bin
 		$(DIST)/MPMLDR.COM $(BUILD)/ldrbios.bin $@
 
 #--------------------------------------------------------------------------
-# MMUTEST.COM: hardware test of the MMU latch and the interrupt path
-# (runs under CP/M 2.2, see hwtest/mmutest.asm)
+# Hardware tests: CP/M 2.2 programs, hwtest/name.asm -> NAME.COM
+#   MMUTEST.COM  MMU latch and the RTC/8259 interrupt path
+#   RAMTEST.COM  every byte of 0000-BFFF in RAM segments 8..15
+#   CFTEST.COM   CF reads, burst (as MP/M) and polled (as CP/M), with interrupts
 #--------------------------------------------------------------------------
-$(BUILD)/MMUTEST.COM: hwtest/mmutest.asm ../../common/definitions.asm | $(BUILD)
-	$(ASL) -q -cpu 8080 -L -OLIST $(BUILD)/mmutest.lst -o $(BUILD)/mmutest.p hwtest/mmutest.asm
-	$(P2BIN) -q -l '$$00' $(BUILD)/mmutest.p $@
+define hwtest
+$(BUILD)/$(1).COM: hwtest/$(2).asm ../../common/definitions.asm | $(BUILD)
+	$(ASL) -q -cpu 8080 -L -OLIST $(BUILD)/$(2).lst -o $(BUILD)/$(2).p hwtest/$(2).asm
+	$(P2BIN) -q -l '$$$$00' $(BUILD)/$(2).p $$@
+endef
+$(eval $(call hwtest,MMUTEST,mmutest))
+$(eval $(call hwtest,RAMTEST,ramtest))
+$(eval $(call hwtest,CFTEST,cftest))
 
 #--------------------------------------------------------------------------
 # MPM.SYS
@@ -154,7 +161,7 @@ test-image: mpm-test.img
 EXTRA_DIRS ?= adventure/adv-B03 basic zork1
 EXTRA_FILES ?= time/TIME.COM
 # hardware test programs, on mpm-test.img only
-TEST_TOOLS ?= $(BUILD)/MMUTEST.COM
+TEST_TOOLS ?= $(BUILD)/MMUTEST.COM $(BUILD)/RAMTEST.COM $(BUILD)/CFTEST.COM
 
 # MP/M II compatibility attributes for CP/M 2.2 programs, as FILE:ATTRS
 # (cpmchattr digits 1-4 = F1'-F4'; gensys.cfg enables them):

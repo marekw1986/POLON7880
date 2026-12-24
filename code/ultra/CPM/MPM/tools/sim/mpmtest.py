@@ -106,6 +106,9 @@ def main(argv=None):
     ap.add_argument('--ticks', type=int, default=64)
     ap.add_argument('--rtc-stopped', action='store_true',
                     help='start with the RTC STOP bit set (the XIOS must clear it)')
+    ap.add_argument('--cf-glitch', type=int, default=1, metavar='N',
+                    help='as on the board, an IN from the CF card with an interrupt '
+                         'due reads 00H, 1 in N times (0: an ideal board)')
     ap.add_argument('--verbose', action='store_true')
     a = ap.parse_args(argv)
 
@@ -119,6 +122,9 @@ def main(argv=None):
     b.mem[0x8DC00:0x8DC00 + len(cpm)] = cpm
     b.cpu.pc = 0xF200
     b.cpu.sp = 0xFFDF
+    b.cf_glitch = a.cf_glitch
+    part0 = cf[PART_LBA * 512:(PART_LBA + PART_SECTORS) * 512]
+    big = read_file(part0, 'ZORK1.DAT') is not None
     t = Session(b, a.verbose)
     t0 = time.time()
     try:
@@ -139,6 +145,8 @@ def main(argv=None):
             t.cmd('B', '0A>', 'PIP B.SPR=XDOS.SPR')
             t.cmd('A', '0A>', 'PIP A.SPR=BNKBDOS.SPR')
             t.wait('B', '0A>')
+        if big:                                     # bigger than PIP's buffer
+            t.cmd('A', '0A>', 'PIP BIG.DAT=ZORK1.DAT[V]')
         t.cmd('A', '0A>', 'TOD')
         t.wait('A', '0A>')
     except (AssertionError, Trap) as e:
@@ -146,6 +154,8 @@ def main(argv=None):
         return 1
     part = cf[PART_LBA * 512:(PART_LBA + PART_SECTORS) * 512]
     checks = [('COPY.SPR', 'BNKXIOS.SPR')]
+    if big:
+        checks += [('BIG.DAT', 'ZORK1.DAT')]
     if a.consoles > 1:
         checks += [('B.SPR', 'XDOS.SPR'), ('A.SPR', 'BNKBDOS.SPR')]
     ok = True
@@ -158,6 +168,9 @@ def main(argv=None):
         print('FAIL: DUMP.PRL was not erased')
         ok = False
     out = b.ser['A'].out.decode('latin1')
+    if 'ERROR' in out or 'Err' in out:
+        print('FAIL: an error message on the console')
+        ok = False
     if 'no tick' in out:
         print('FAIL: the XIOS saw no tick')
         ok = False
@@ -178,9 +191,9 @@ def main(argv=None):
         print('FAIL: %s' % b.sys_bad)
         ok = False
     print('%s: %d instructions, %.1f simulated s, %.1f ticks/s, %d interrupts, '
-          '%d CF reads, %d CF writes, %.0f s'
+          '%d CF reads, %d CF writes, %d CF glitches, %.0f s'
           % ('PASS' if ok else 'FAIL', t.instr, secs, rate, b.ints,
-             b.cf.reads, b.cf.writes, time.time() - t0))
+             b.cf.reads, b.cf.writes, b.cf_glitches, time.time() - t0))
     return 0 if ok else 1
 
 

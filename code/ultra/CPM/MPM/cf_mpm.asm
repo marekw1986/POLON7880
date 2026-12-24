@@ -11,7 +11,39 @@
 ;*             Returns A=0 ok, A=1 error.
 ;*  Both destroy A, B, C, DE, HL.
 ;*
+;*  All 8259 inputs are masked while the card is accessed: on the
+;*  board an interrupt next to an IN from the card can turn the byte
+;*  read into 00H (hwtest/cftest.asm shows it).  The mask is restored
+;*  afterwards, so this also works with interrupts off (LDRBIOS).
+;*  A tick that arrives meanwhile waits: the RTC and the DUART keep
+;*  their request until it is acknowledged.
+;*
 ;**************************************************************
+
+CFRDBLK:
+        CALL    CFMASK
+        CALL    CFRDBLK0
+        JMP     CFUNMASK
+
+CFWRBLK:
+        CALL    CFMASK
+        CALL    CFWRBLK0
+        JMP     CFUNMASK
+
+CFMASK: IN      PIC_8259_HIGH           ; OCW1: read the mask
+        STA     CFIMR
+        MVI     A, 0FFH
+        OUT     PIC_8259_HIGH
+        RET
+
+CFUNMASK:
+        PUSH    PSW                     ; keep the result
+        LDA     CFIMR
+        OUT     PIC_8259_HIGH
+        POP     PSW
+        RET
+
+CFIMR:  DB      0FFH
 
 ; wait until the card is not busy
 CFWAIT:
@@ -55,7 +87,7 @@ CFCMD:
         CPI     08H                     ; DRQ and no error?
         RET
 
-CFRDBLK:
+CFRDBLK0:
         CALL    CFSETLBA
         MVI     A, 20H                  ; READ SECTOR(S)
         CALL    CFCMD
@@ -73,7 +105,7 @@ CFRD1:  IN      CFREG0
         JNZ     CFRD1
         JMP     CFDONE
 
-CFWRBLK:
+CFWRBLK0:
         CALL    CFSETLBA
         MVI     A, 30H                  ; WRITE SECTOR(S)
         CALL    CFCMD
