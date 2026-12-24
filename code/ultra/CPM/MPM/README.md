@@ -7,13 +7,15 @@ This directory builds banked MP/M II for the board. It is a port of the Kobalt18
 | `MPMLDR.COM` | DRI MPMLDR with the POLON 7880 LDRBIOS. Run it under CP/M 2.2  |
 | `MPM.SYS`    | The generated system image. MPMLDR loads it                    |
 | `SYSTEM.DAT` | The system data page, for reference or for a later GENSYS run  |
-| `mpm.img`    | An 8 MB CP/M partition: the CP/M boot tracks, `../filesystem`, MP/M and the DRI utilities |
+| `mpm.img`    | An 8 MB CP/M partition: the CP/M boot tracks, `../filesystem`, MP/M, the DRI utilities, and the programs and games of the CP/M image (Adventure, MBASIC/TBASIC/SURVEY, Zork I, `TIME.COM`) |
+| `mpm-test.img` | `mpm.img` plus the hardware test programs (`MMUTEST.COM`) |
 
 ## Usage
 
 ```bash
 make            # downloads dist/ on first use, builds MPMLDR.COM + MPM.SYS
 make image      # mpm.img (also rebuilds ../cpm22.bin)
+make test-image # mpm-test.img: mpm.img plus the hardware tests
 make test       # boots mpm.img in the 8080 simulator and checks the result
 make map        # prints the MP/M memory map
 make clean      # build results; distclean also removes dist/
@@ -32,11 +34,13 @@ Board settings, which are passed to both the XIOS and GENSYS:
 
 Example: `make NCONS=2 TICKSRC=duart image`. A change to a setting triggers a full rebuild. All other GENSYS answers are in `gensys.cfg`.
 
-Tools needed: `asl` and `p2bin` (Macro Assembler AS), `python3`, `curl`, `unzip`, and cpmtools (`mkfs.cpm`, `cpmcp`, `cpmchattr`, using the `polon-2k-8m` diskdef in `../diskdefs`).
+Tools needed: `asl` and `p2bin` (Macro Assembler AS), `python3`, `curl`, `unzip`, and cpmtools (`mkfs.cpm`, `cpmcp`, `cpmchattr`, using the `polon-2k-8m` diskdef in `../diskdefs`). `make image` also needs z88dk (`/opt/z88dk/bin/zcc`) to build `../time/TIME.COM`.
+
+The programs taken from the CP/M image are set by `EXTRA_DIRS` (default `adventure/adv-B03 basic zork1`) and `EXTRA_FILES` (default `time/TIME.COM`), both relative to the CP/M directory; missing directories are skipped. `COMPAT` (default `ZORK1.COM:3`) sets MP/M's CP/M compatibility attributes: F3' lets Zork's RESTORE close its file despite an FCB checksum error.
 
 ## Booting
 
-1. Write `mpm.img` to the first partition of the CF card. It is a complete replacement for the CP/M disk A:, boot tracks included. Alternatively, copy only `MPMLDR.COM` and `MPM.SYS` to your existing A:.
+1. Write `mpm.img` (or `mpm-test.img`) to the first partition of the CF card. It is a complete replacement for the CP/M disk A:, boot tracks included. Alternatively, copy only `MPMLDR.COM` and `MPM.SYS` to your existing A:.
 2. Boot CP/M as usual and type `MPMLDR`.
 3. The `0A>` prompt appears on DUART channel A. Console 1, if you configured it, starts in user 1.
 
@@ -79,6 +83,16 @@ Each tick sets flag 1 while a process is delayed, every TICKS-th tick sets flag 
 **Disks.** A: to D: are the four MBR partitions, with the same DPB as the CP/M BIOS. Writes are deferred through a single 512-byte block cache, and SETDMA FFFFh flushes it, as the MP/M XIOS interface specifies. Directory checksums are enabled (CKS 8000h, a non-removable disk).
 
 **Loader.** On its first SELDSK, the LDRBIOS reads two different blocks through the CP/M BIOS, so that the BIOS writes back a deferred block before MPM.SYS overwrites it.
+
+## Hardware test
+
+`MMUTEST.COM` (from `hwtest/mmutest.asm`, on `mpm-test.img`; `TEST_TOOLS` lists what goes there) tests what MP/M uses and CP/M does not. Run it under CP/M 2.2:
+
+* `MMUTEST`: for about 40 seconds it switches between RAM segments 9..15 (the user banks) as fast as it can, checking after every latch write that the right segment is mapped, while the RTC interrupts at 64 Hz through the 8259.
+* `MMUTEST N`: the same without interrupts.
+* `MMUTEST T`: with interrupts off, polls the RTC IRQ FLAG, clears it as the XIOS does, and prints 128 intervals between flags in 31.25 µs units (about 500 for 1/64 s).
+
+It reports the number of wrong segments seen, with the first one in detail (which segment was expected and whose data was read instead), the RTC ticks and the elapsed time (with how many arrived without the RTC IRQ FLAG set, and how often the flag stayed set after clearing), and counters for the other 8259 vectors, the spurious IR7 vector and RST 7 at 0038h (the CPU reading FFh during an interrupt acknowledge). On a healthy board every counter except the ticks is 0.
 
 ## Simulator
 

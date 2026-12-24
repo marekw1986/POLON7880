@@ -159,6 +159,7 @@ class RTC6242:
         self.cf = cf
         self.irq = False
         self.acc = 0
+        self.sec_acc = 0
         self.time = [6, 5, 4, 3, 2, 1, 2, 2, 2, 1, 6, 2, 2]   # 12:34:56 22.12.26
         self.ticks = 0
 
@@ -171,6 +172,11 @@ class RTC6242:
     def clock(self, dt):
         if not self.running():
             return
+        self.sec_acc += dt
+        if self.sec_acc >= CPU_HZ:                 # seconds count (no carry
+            self.sec_acc -= CPU_HZ                 # into the minutes)
+            s = (self.time[1] * 10 + self.time[0] + 1) % 60
+            self.time[0], self.time[1] = s % 10, s // 10
         self.acc += dt
         period = self.PERIODS[(self.ce >> 2) & 3]
         while self.acc >= period:

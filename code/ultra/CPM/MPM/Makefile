@@ -1,7 +1,9 @@
 # MP/M II for the POLON 7880 (8080)
 #
 #   make            MPMLDR.COM, MPM.SYS (and SYSTEM.DAT)
-#   make image      mpm.img: the CP/M 2.2 boot disk plus MP/M II
+#   make image      mpm.img: the CP/M 2.2 boot disk with MP/M II and the
+#                   programs and games of the CP/M image (../poloncpm.img)
+#   make test-image mpm-test.img: mpm.img plus hardware tests (MMUTEST)
 #   make map        print the MP/M II memory map
 #   make test       boot the image in the simulator (tools/sim) and check it
 #   make fetch      download the DRI MP/M II V2.1 distribution
@@ -57,9 +59,9 @@ SYS_MODULES := RESBDOS.SPR XDOS.SPR BNKBDOS.SPR BNKXDOS.SPR TMP.SPR
 # settings, so that changing one on the command line rebuilds
 SETTINGS := $(BUILD)/settings.$(strip $(NCONS))-$(strip $(BAUDB))-$(strip $(TICKS))-$(TICKSRC_N)-$(strip $(NBANKS))-$(subst $(space),_,$(strip $(RSPS)))
 
-.PHONY: all image map fetch test clean distclean
+.PHONY: all image test-image map fetch test clean distclean
 
-all: MPMLDR.COM MPM.SYS
+all: MPMLDR.COM MPM.SYS $(BUILD)/MMUTEST.COM
 
 #--------------------------------------------------------------------------
 # DRI distribution (MP/M II V2.1): GENSYS modules, MPMLDR.COM, utilities
@@ -111,6 +113,14 @@ MPMLDR.COM: $(DIST)/MPMLDR.COM $(BUILD)/ldrbios.bin
 		$(DIST)/MPMLDR.COM $(BUILD)/ldrbios.bin $@
 
 #--------------------------------------------------------------------------
+# MMUTEST.COM: hardware test of the MMU latch and the interrupt path
+# (runs under CP/M 2.2, see hwtest/mmutest.asm)
+#--------------------------------------------------------------------------
+$(BUILD)/MMUTEST.COM: hwtest/mmutest.asm ../../common/definitions.asm | $(BUILD)
+	$(ASL) -q -cpu 8080 -L -OLIST $(BUILD)/mmutest.lst -o $(BUILD)/mmutest.p hwtest/mmutest.asm
+	$(P2BIN) -q -l '$$00' $(BUILD)/mmutest.p $@
+
+#--------------------------------------------------------------------------
 # MPM.SYS
 #--------------------------------------------------------------------------
 GENSYS_DEPS := gensys.cfg tools/gensys.py $(BUILD)/BNKXIOS.SPR $(SETTINGS) \
@@ -137,27 +147,69 @@ map: MPM.SYS
 	$(MAKE) -C .. cpm22.bin
 
 image: mpm.img
+test-image: mpm-test.img
 
-mpm.img: ../cpm22.bin MPMLDR.COM MPM.SYS SYSTEM.DAT $(DIST)/.unpacked Makefile
-	rm -f $@
-	cd .. && mkfs.cpm -f $(DISKFMT) -b cpm22.bin MPM/$@
-	cd .. && cpmcp -f $(DISKFMT) MPM/$@ ./filesystem/* 0:
+# Programs and games the CP/M image (../Makefile, poloncpm.img) carries
+# too, relative to the CP/M directory; missing directories are skipped
+EXTRA_DIRS ?= adventure/adv-B03 basic zork1
+EXTRA_FILES ?= time/TIME.COM
+# hardware test programs, on mpm-test.img only
+TEST_TOOLS ?= $(BUILD)/MMUTEST.COM
+
+# MP/M II compatibility attributes for CP/M 2.2 programs, as FILE:ATTRS
+# (cpmchattr digits 1-4 = F1'-F4'; gensys.cfg enables them):
+#   F1' open files read-only by default     F2' partial close by default
+#   F3' close despite an FCB checksum error F4' no FCB checksum checks
+# Without F3', ZORK1 RESTORE fails with "Close Checksum Error".
+COMPAT ?= ZORK1.COM:3
+
+../time/TIME.COM: ../time/time.c
+	$(MAKE) -C ../time
+
+# $(call mkimage,image,extra dirs,extra files,more files from MPM/)
+define mkimage
+	rm -f $(1)
+	cd .. && mkfs.cpm -f $(DISKFMT) -b cpm22.bin MPM/$(1)
+	cd .. && cpmcp -f $(DISKFMT) MPM/$(1) ./filesystem/* 0:
+	for d in $(2); do \
+		[ -d ../$$d ] || { echo "skipping missing ../$$d"; continue; }; \
+		(cd .. && cpmcp -f $(DISKFMT) MPM/$(1) ./$$d/* 0:) || exit 1; \
+	done
+	for f in $(3); do (cd .. && cpmcp -f $(DISKFMT) MPM/$(1) ./$$f 0:) || exit 1; done
 	cpm_has() { ls ../filesystem | tr a-z A-Z | grep -qx "$$1"; }; \
 	for f in $(DIST)/*.PRL $(DIST)/*.RSP $(DIST)/*.BRS $(DIST)/*.SPR $(DIST)/*.COM; do \
 		n=$$(basename $$f); [ $$n = MPMLDR.COM ] && continue; \
 		cpm_has $$n && continue; \
-		(cd .. && cpmcp -f $(DISKFMT) MPM/$@ MPM/$$f 0:) || exit 1; \
+		(cd .. && cpmcp -f $(DISKFMT) MPM/$(1) MPM/$$f 0:) || exit 1; \
 	done
-	cd .. && cpmcp -f $(DISKFMT) MPM/$@ MPM/MPMLDR.COM MPM/MPM.SYS MPM/SYSTEM.DAT \
-		MPM/$(BUILD)/BNKXIOS.SPR 0:
+	cd .. && cpmcp -f $(DISKFMT) MPM/$(1) MPM/MPMLDR.COM MPM/MPM.SYS MPM/SYSTEM.DAT \
+		MPM/$(BUILD)/BNKXIOS.SPR $(addprefix MPM/,$(4)) 0:
+	for c in $(COMPAT); do \
+		f=$$(echo $${c%%:*} | tr A-Z a-z); \
+		(cd .. && cpmls -f $(DISKFMT) MPM/$(1) 0:$$f) 2>/dev/null | grep -q . || continue; \
+		(cd .. && cpmchattr -f $(DISKFMT) MPM/$(1) $${c#*:} 0:$$f) || exit 1; \
+	done
 	# MP/M finds user-0 commands from the other user areas (console n
 	# starts in user n) only when they have the SYS attribute
 	cpm_has() { ls ../filesystem | tr a-z A-Z | grep -qx "$$1"; }; \
 	for f in $(DIST)/*.PRL $(DIST)/*.COM; do n=$$(basename $$f); \
 		[ $$n = MPMLDR.COM ] && continue; \
 		cpm_has $$n && continue; \
-		(cd .. && cpmchattr -f $(DISKFMT) MPM/$@ s 0:$$n) || exit 1; \
+		(cd .. && cpmchattr -f $(DISKFMT) MPM/$(1) s 0:$$n) || exit 1; \
 	done
+endef
+
+IMAGE_DEPS := ../cpm22.bin MPMLDR.COM MPM.SYS SYSTEM.DAT $(DIST)/.unpacked Makefile
+
+IMAGE_EXTRA := $(addprefix ../,$(EXTRA_FILES)) \
+	$(wildcard $(addprefix ../,$(addsuffix /*,$(EXTRA_DIRS))))
+
+mpm.img: $(IMAGE_DEPS) $(IMAGE_EXTRA)
+	$(call mkimage,$@,$(EXTRA_DIRS),$(EXTRA_FILES),)
+
+# mpm.img plus the hardware test programs
+mpm-test.img: $(IMAGE_DEPS) $(IMAGE_EXTRA) $(TEST_TOOLS)
+	$(call mkimage,$@,$(EXTRA_DIRS),$(EXTRA_FILES),$(TEST_TOOLS))
 
 #--------------------------------------------------------------------------
 # Boot CP/M -> MPMLDR -> MP/M II in a simulated POLON 7880 and run a short
@@ -169,7 +221,7 @@ test: mpm.img
 
 #--------------------------------------------------------------------------
 clean:
-	rm -rf $(BUILD) MPMLDR.COM MPM.SYS SYSTEM.DAT mpm.img
+	rm -rf $(BUILD) MPMLDR.COM MPM.SYS SYSTEM.DAT mpm.img mpm-test.img
 
 distclean: clean
 	rm -rf $(DIST)

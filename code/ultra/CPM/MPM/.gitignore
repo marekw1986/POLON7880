@@ -1,6 +1,7 @@
 build/
 dist/
 mpm.img
+mpm-test.img
 tools/**/__pycache__/
 /MPMLDR.COM
 /MPM.SYS
