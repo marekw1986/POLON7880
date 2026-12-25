@@ -17931,13 +17931,6 @@ Source: http://www.semiconductors.philips.com/acrobat_download/datasheets/74HC_H
 <label x="93.98" y="-73.66" size="1.4224" layer="95" rot="R180" xref="yes"/>
 </segment>
 </net>
-<net name="CS_3" class="0">
-<segment>
-<label x="185.42" y="2.54" size="1.4224" layer="95" rot="R180" xref="yes"/>
-<wire x1="185.42" y1="2.54" x2="190.5" y2="2.54" width="0.1524" layer="91"/>
-<pinref part="SV2" gate="1" pin="60"/>
-</segment>
-</net>
 <net name="CS_4" class="0">
 <segment>
 <label x="210.82" y="5.08" size="1.4224" layer="95" xref="yes"/>
@@ -17971,11 +17964,6 @@ Source: http://www.semiconductors.philips.com/acrobat_download/datasheets/74HC_H
 <label x="-10.16" y="152.4" size="1.4224" layer="95" rot="R180" xref="yes"/>
 </segment>
 <segment>
-<pinref part="U$1" gate="G$1" pin="!I/OW"/>
-<wire x1="-127" y1="182.88" x2="-132.08" y2="182.88" width="0.1524" layer="91"/>
-<label x="-132.08" y="182.88" size="1.4224" layer="95" rot="R180" xref="yes"/>
-</segment>
-<segment>
 <pinref part="CON1" gate="G$1" pin="/IORD"/>
 <wire x1="-91.44" y1="-185.42" x2="-96.52" y2="-185.42" width="0.1524" layer="91"/>
 <label x="-96.52" y="-185.42" size="1.4224" layer="95" rot="R180" xref="yes"/>
@@ -18000,6 +17988,11 @@ Source: http://www.semiconductors.philips.com/acrobat_download/datasheets/74HC_H
 <wire x1="-233.68" y1="71.12" x2="-238.76" y2="71.12" width="0.1524" layer="91"/>
 <label x="-238.76" y="71.12" size="1.4224" layer="95" rot="R180" xref="yes"/>
 </segment>
+<segment>
+<pinref part="U$1" gate="G$1" pin="!I/OR"/>
+<wire x1="-127" y1="185.42" x2="-132.08" y2="185.42" width="0.1524" layer="91"/>
+<label x="-132.08" y="185.42" size="1.4224" layer="95" rot="R180" xref="yes"/>
+</segment>
 </net>
 <net name="IO_WR" class="0">
 <segment>
@@ -18018,11 +18011,6 @@ Source: http://www.semiconductors.philips.com/acrobat_download/datasheets/74HC_H
 <label x="-45.72" y="-86.36" size="1.4224" layer="95" xref="yes"/>
 </segment>
 <segment>
-<pinref part="U$1" gate="G$1" pin="!I/OR"/>
-<wire x1="-127" y1="185.42" x2="-132.08" y2="185.42" width="0.1524" layer="91"/>
-<label x="-132.08" y="185.42" size="1.4224" layer="95" rot="R180" xref="yes"/>
-</segment>
-<segment>
 <pinref part="CON1" gate="G$1" pin="/IOWR"/>
 <wire x1="-91.44" y1="-187.96" x2="-96.52" y2="-187.96" width="0.1524" layer="91"/>
 <label x="-96.52" y="-187.96" size="1.4224" layer="95" rot="R180" xref="yes"/>
@@ -18036,6 +18024,11 @@ Source: http://www.semiconductors.philips.com/acrobat_download/datasheets/74HC_H
 <pinref part="IC2" gate="G$1" pin="R/!W"/>
 <wire x1="-233.68" y1="73.66" x2="-238.76" y2="73.66" width="0.1524" layer="91"/>
 <label x="-238.76" y="73.66" size="1.4224" layer="95" rot="R180" xref="yes"/>
+</segment>
+<segment>
+<pinref part="U$1" gate="G$1" pin="!I/OW"/>
+<wire x1="-127" y1="182.88" x2="-132.08" y2="182.88" width="0.1524" layer="91"/>
+<label x="-132.08" y="182.88" size="1.4224" layer="95" rot="R180" xref="yes"/>
 </segment>
 </net>
 <net name="INTA" class="0">
@@ -18614,20 +18607,18 @@ Source: http://www.semiconductors.philips.com/acrobat_download/datasheets/74HC_H
 <segment>
 <pinref part="IC7" gate="G$1" pin="R1IN"/>
 <wire x1="175.26" y1="218.44" x2="187.96" y2="218.44" width="0.1524" layer="91"/>
-<wire x1="187.96" y1="218.44" x2="187.96" y2="198.12" width="0.1524" layer="91"/>
-<wire x1="187.96" y1="198.12" x2="218.44" y2="198.12" width="0.1524" layer="91"/>
-<wire x1="218.44" y1="208.28" x2="218.44" y2="198.12" width="0.1524" layer="91"/>
-<pinref part="SV1" gate="G$1" pin="1"/>
-<wire x1="213.36" y1="208.28" x2="218.44" y2="208.28" width="0.1524" layer="91"/>
+<wire x1="187.96" y1="218.44" x2="187.96" y2="208.28" width="0.1524" layer="91"/>
+<wire x1="187.96" y1="208.28" x2="198.12" y2="208.28" width="0.1524" layer="91"/>
+<pinref part="SV1" gate="G$1" pin="2"/>
 </segment>
 </net>
 <net name="COM1_TXD" class="0">
 <segment>
 <pinref part="IC7" gate="G$1" pin="T1OUT"/>
 <wire x1="175.26" y1="223.52" x2="185.42" y2="223.52" width="0.1524" layer="91"/>
-<wire x1="185.42" y1="223.52" x2="185.42" y2="195.58" width="0.1524" layer="91"/>
-<wire x1="185.42" y1="195.58" x2="220.98" y2="195.58" width="0.1524" layer="91"/>
-<wire x1="220.98" y1="195.58" x2="220.98" y2="210.82" width="0.1524" layer="91"/>
+<wire x1="185.42" y1="223.52" x2="185.42" y2="203.2" width="0.1524" layer="91"/>
+<wire x1="185.42" y1="203.2" x2="220.98" y2="203.2" width="0.1524" layer="91"/>
+<wire x1="220.98" y1="203.2" x2="220.98" y2="210.82" width="0.1524" layer="91"/>
 <pinref part="SV1" gate="G$1" pin="3"/>
 <wire x1="213.36" y1="210.82" x2="220.98" y2="210.82" width="0.1524" layer="91"/>
 </segment>
@@ -18867,14 +18858,14 @@ Source: http://www.semiconductors.philips.com/acrobat_download/datasheets/74HC_H
 </net>
 <net name="UART_CS" class="0">
 <segment>
-<pinref part="IC4" gate="B" pin="Y0"/>
-<wire x1="124.46" y1="-66.04" x2="129.54" y2="-66.04" width="0.1524" layer="91"/>
-<label x="129.54" y="-66.04" size="1.4224" layer="95" xref="yes"/>
-</segment>
-<segment>
 <pinref part="IC2" gate="G$1" pin="CS"/>
 <wire x1="-233.68" y1="76.2" x2="-238.76" y2="76.2" width="0.1524" layer="91"/>
 <label x="-238.76" y="76.2" size="1.4224" layer="95" rot="R180" xref="yes"/>
+</segment>
+<segment>
+<label x="185.42" y="2.54" size="1.4224" layer="95" rot="R180" xref="yes"/>
+<wire x1="185.42" y1="2.54" x2="190.5" y2="2.54" width="0.1524" layer="91"/>
+<pinref part="SV2" gate="1" pin="60"/>
 </segment>
 </net>
 <net name="N$19" class="0">
@@ -19206,20 +19197,18 @@ Source: http://www.semiconductors.philips.com/acrobat_download/datasheets/74HC_H
 <segment>
 <pinref part="IC6" gate="G$1" pin="R1IN"/>
 <wire x1="177.8" y1="154.94" x2="187.96" y2="154.94" width="0.1524" layer="91"/>
-<wire x1="215.9" y1="137.16" x2="187.96" y2="137.16" width="0.1524" layer="91"/>
-<wire x1="187.96" y1="137.16" x2="187.96" y2="154.94" width="0.1524" layer="91"/>
-<pinref part="SV3" gate="G$1" pin="1"/>
-<wire x1="213.36" y1="144.78" x2="215.9" y2="144.78" width="0.1524" layer="91"/>
-<wire x1="215.9" y1="144.78" x2="215.9" y2="137.16" width="0.1524" layer="91"/>
+<wire x1="198.12" y1="144.78" x2="187.96" y2="144.78" width="0.1524" layer="91"/>
+<wire x1="187.96" y1="144.78" x2="187.96" y2="154.94" width="0.1524" layer="91"/>
+<pinref part="SV3" gate="G$1" pin="2"/>
 </segment>
 </net>
 <net name="N$38" class="0">
 <segment>
 <pinref part="IC6" gate="G$1" pin="T1OUT"/>
 <wire x1="177.8" y1="160.02" x2="185.42" y2="160.02" width="0.1524" layer="91"/>
-<wire x1="185.42" y1="160.02" x2="185.42" y2="134.62" width="0.1524" layer="91"/>
-<wire x1="185.42" y1="134.62" x2="218.44" y2="134.62" width="0.1524" layer="91"/>
-<wire x1="218.44" y1="134.62" x2="218.44" y2="147.32" width="0.1524" layer="91"/>
+<wire x1="185.42" y1="160.02" x2="185.42" y2="139.7" width="0.1524" layer="91"/>
+<wire x1="185.42" y1="139.7" x2="218.44" y2="139.7" width="0.1524" layer="91"/>
+<wire x1="218.44" y1="139.7" x2="218.44" y2="147.32" width="0.1524" layer="91"/>
 <pinref part="SV3" gate="G$1" pin="3"/>
 <wire x1="218.44" y1="147.32" x2="213.36" y2="147.32" width="0.1524" layer="91"/>
 </segment>
