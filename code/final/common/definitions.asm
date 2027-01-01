@@ -80,7 +80,12 @@ SCREEN_MAX_Y		EQU		24
 SCREEN_MAX_X		EQU		10
 
 ; CP/M load address: the CCP. Must match CCP in the CP/M BIOS and the origins
-; in CPM/Makefile. The boot loader has it built in: after a change, reprogram
-; the EPROM and rewrite the boot tracks of the card together.
+; in CPM/Makefile. The boot loader has it built in, and the CP/M image is in
+; the same EPROM: after a change, rebuild and reprogram the whole EPROM.
 LOAD_BASE			EQU		0D600H
 BIOS_ADDR           EQU     LOAD_BASE+1600H
+
+; The CP/M image (cpm22.bin) in the EPROM (27128, 16 kB). The boot loader must
+; end below ROM_IMAGE. CPM/mkrom.py reads both values from here.
+ROM_IMAGE			EQU		1000H
+ROM_IMAGE_SIZE		EQU		2200H

@@ -1,3 +1,16 @@
+# CP/M in EPROM: no boot tracks, the directory starts at the first sector
+diskdef polon-2k-8m-rom
+	seclen 128
+	tracks 16384
+	sectrk 4
+	blocksize 2048
+	maxdir 512
+	skew 1
+	boottrk 0
+	os 2.2
+end
+
+# Old layout with CP/M in 17 boot tracks. Kept to read files off old cards.
 diskdef polon-2k-8m
 	seclen 128
 	tracks 16384

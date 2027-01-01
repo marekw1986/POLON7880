@@ -149,39 +149,59 @@ LOG_PARTITION_TABLE:
         CALL NEWLINE
         JMP $
 CHECK_PARTITION1_SIZE:
-		; Check if partition 1 is larger than 16kB (32 sectors)
-		LXI D, LOAD_BASE+446+12		; First partition size
+		; Partition 1 must hold a full 8 MB drive: 16384 (4000H) sectors
+		LXI D, LOAD_BASE+446+13		; First partition size, bits 8-15
 		LDAX D
-		CPI 32						; Check least significant byte
-		JZ BOOT_CPM ;PRINT_BOOT_OPTIONS		; It is equal. Good enough.
-		JNC BOOT_CPM ;PRINT_BOOT_OPTIONS		; It is bigger
+		CPI 40H
+		JNC BOOT_CPM
 		INX D
-		LDAX D
+		LDAX D						; bits 16-23
 		ORA A
-		JNZ BOOT_CPM ;PRINT_BOOT_OPTIONS
+		JNZ BOOT_CPM
 		INX D
-		LDAX D
+		LDAX D						; bits 24-31
 		ORA A
-		JNZ BOOT_CPM ;PRINT_BOOT_OPTIONS
-		INX D
-		LDAX D
-		ORA A
-		JNZ BOOT_CPM ;PRINT_BOOT_OPTIONS
+		JNZ BOOT_CPM
 		CALL IPUTS
-		DB 'ERROR: partition 1 < 16kB'
+		DB 'ERROR: partition 1 < 8MB'
 		DB 00H
 		CALL NEWLINE
 		JMP $
         
 BOOT_CPM:
 		DI
-        CALL LOAD_PARTITION1
+		; Cards made for the system on CF start with the CCP (a JMP), where
+		; the directory is now. Writing to such a card would destroy it.
+        CALL READ_PARTITION1
         ORA A
+        JZ CHECK_OLD_FORMAT
+        CALL IPUTS
+        DB 'ERROR: cannot read partition 1'
+        DB 00H
+        CALL NEWLINE
+        JMP $
+CHECK_OLD_FORMAT:
+        LDA LOAD_BASE
+        CPI 0C3H
+        JNZ COPY_CPM
+        CALL IPUTS
+        DB 'ERROR: old card format (CP/M on card)'
+        DB 00H
+        CALL NEWLINE
+        JMP $
+COPY_CPM:
+        LXI B, ROM_IMAGE_SIZE           ;BYTES TO TRANSFER
+        LXI D, ROM_IMAGE                ;SOURCE
+        LXI H, LOAD_BASE                ;DESTINATION
+        CALL MEMCOPY
+        LDA BIOS_ADDR                   ; The BIOS starts with a JMP. Its CRC
+        CPI 0C3H                        ; check can only run if it is there.
         JZ JUMP_TO_CPM
         CALL IPUTS
-        DB 'CP/M load error. Reset.'
+        DB 'ERROR: no CP/M in EPROM'
         DB 00H
-        CALL ENDLESS_LOOP
+        CALL NEWLINE
+        JMP $
 JUMP_TO_CPM:
         CALL NEWLINE
         CALL IPUTS

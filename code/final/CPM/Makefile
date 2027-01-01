@@ -3,16 +3,24 @@
 #all: boot.bin boot.lst ccp.bin ccp.lst bdos.bin bdos.lst bios.bin bios.lst
 #all: cpm22.bin boot.lst ccp.lst bdos.lst bios.lst
 
-all: poloncpm.img
+all: eprom.bin poloncpm.img
 
-poloncpm.img : cpm22.bin
+# Boot loader + CP/M, 16 kB, for a 27128
+eprom.bin: ../CPMBootloader/bootloader.hex cpm22.bin mkrom.py crc.py ../common/definitions.asm
+	python3 mkrom.py ../CPMBootloader/bootloader.hex cpm22.bin eprom.bin
+
+../CPMBootloader/bootloader.hex: $(wildcard ../CPMBootloader/*.asm ../common/*.asm)
+	$(MAKE) -C ../CPMBootloader
+
+# Files only: write it to the start of a partition of at least 16384 sectors
+poloncpm.img : diskdefs
 	rm -f poloncpm.img
-	mkfs.cpm -f polon-2k-8m -b cpm22.bin poloncpm.img
-	cpmcp -f polon-2k-8m poloncpm.img ./filesystem/* 0:
-	cpmcp -f polon-2k-8m poloncpm.img ./adventure/adv-B03/* 0:
-	cpmcp -f polon-2k-8m poloncpm.img ./basic/* 0:
-	cpmcp -f polon-2k-8m poloncpm.img ./zork1/* 0:
-#	cpmcp -f polon-2k-8m poloncpm.img ./sargon/* 0:
+	mkfs.cpm -f polon-2k-8m-rom poloncpm.img
+	cpmcp -f polon-2k-8m-rom poloncpm.img ./filesystem/* 0:
+	cpmcp -f polon-2k-8m-rom poloncpm.img ./adventure/adv-B03/* 0:
+	cpmcp -f polon-2k-8m-rom poloncpm.img ./basic/* 0:
+	cpmcp -f polon-2k-8m-rom poloncpm.img ./zork1/* 0:
+#	cpmcp -f polon-2k-8m-rom poloncpm.img ./sargon/* 0:
 
 prepare_files: 
 	git clone https://github.com/Z80-Retro/cpm-2.2.git

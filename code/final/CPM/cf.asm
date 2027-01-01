@@ -228,41 +228,50 @@ CFGETMBR:
 ; into PARTADDR table (16 bytes, 4 bytes per partition, little-endian).
 ; ---------------------------------------------------------------------------
 CFLDPARTADDR:
-        LDA BLKDAT+446+8
-        STA PARTADDR
-        LDA BLKDAT+446+8+1
-        STA PARTADDR+1
-        LDA BLKDAT+446+8+2
-        STA PARTADDR+2
-        LDA BLKDAT+446+8+3
-        STA PARTADDR+3
-
-        LDA BLKDAT+462+8
-        STA PARTADDR+4
-        LDA BLKDAT+462+8+1
-        STA PARTADDR+5
-        LDA BLKDAT+462+8+2
-        STA PARTADDR+6
-        LDA BLKDAT+462+8+3
-        STA PARTADDR+7
-
-        LDA BLKDAT+478+8
-        STA PARTADDR+8
-        LDA BLKDAT+478+8+1
-        STA PARTADDR+9
-        LDA BLKDAT+478+8+2
-        STA PARTADDR+10
-        LDA BLKDAT+478+8+3
-        STA PARTADDR+11
-
-        LDA BLKDAT+494+8
-        STA PARTADDR+12
-        LDA BLKDAT+494+8+1
-        STA PARTADDR+13
-        LDA BLKDAT+494+8+2
-        STA PARTADDR+14
-        LDA BLKDAT+494+8+3
-        STA PARTADDR+15
+        LXI D, BLKDAT+446+8             ; start address in the first entry
+        LXI H, PARTADDR
+        MVI C, 4                        ; 4 partitions
+CFLDPART_LOOP:
+        PUSH D
+        MVI B, 4
+CFLDPART_COPY:
+        LDAX D
+        MOV M, A
+        INX D
+        INX H
+        DCR B
+        JNZ CFLDPART_COPY
+        INX D                           ; DE = size, bits 8-15
+        LDAX D
+        CPI 40H                         ; 4000H sectors = 8 MB
+        JNC CFLDPART_NEXT
+        INX D
+        LDAX D
+        MOV B, A
+        INX D
+        LDAX D
+        ORA B
+        JNZ CFLDPART_NEXT
+        ; Too small: the BDOS would write past its end. Clear the start
+        ; address, so that SELDSK treats the partition as missing.
+        PUSH H
+        MVI B, 4
+CFLDPART_CLEAR:
+        DCX H
+        MVI M, 00H
+        DCR B
+        JNZ CFLDPART_CLEAR
+        POP H
+CFLDPART_NEXT:
+        POP D
+        MVI A, 16                       ; next partition table entry
+        ADD E
+        MOV E, A
+        JNC CFLDPART_NC
+        INR D
+CFLDPART_NC:
+        DCR C
+        JNZ CFLDPART_LOOP
         RET
 
 ; ---------------------------------------------------------------------------
