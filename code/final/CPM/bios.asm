@@ -1,6 +1,6 @@
         include "variables.asm"
 
-CCP		EQU	0DC00H   ; was 2200H
+CCP		EQU	0D600H   ; LOAD_BASE in common/definitions.asm
 BDOS	EQU CCP+806H
 BIOS	EQU CCP+1600H
 CDISK	EQU	0004H
@@ -19,7 +19,7 @@ DEBUG	EQU 0
 ;*
 ;**************************************************************
 		
-		org 0F200H   ; was 3800H
+		org 0EC00H   ; CCP+1600H
 	IF $ != CCP+1600H
 		error "BIOS begins at wrong address!"
 	ENDIF	
@@ -43,14 +43,15 @@ BIOS_SECTRN: JMP      BIOS_SECTRN_PROC
 
 BIOS_BOOT_PROC:
 		DI
-		LXI  H, BIOS_STACK
-		SPHL
-
+        
         ; Turn on ROM shadowing
 		MVI  A, 084H
         OUT  PORT_8212
         NOP
         NOP
+        
+		LXI  H, BIOS_STACK			; outside the CRC-checked range
+		SPHL
         
         ;Initialize 8253
 		MVI  A, 30H                     ;TIMER0 - systick
@@ -78,6 +79,48 @@ BIOS_BOOT_PROC:
         OUT	 UART_8251_CTRL
         MVI	 A, 37H
         OUT	 UART_8251_CTRL
+
+		; Check the loaded system before anything in it is written to:
+		; CRC-16/ARC of CCP..SYS_CRC-1 must equal SYS_CRC, which crc.py
+		; patches into cpm22.bin at build time.
+		LXI D, CCP
+		LXI B, SYS_CRC-CCP
+		LXI H, 0000H
+CPM_CRC_LOOP:
+		LDAX D
+		PUSH B
+		CALL CRC16_ARC_F
+		POP B
+		INX D
+		DCX B
+		MOV A, B
+		ORA C
+		JNZ CPM_CRC_LOOP
+		SHLD BOOT_CRC				; BOOT_CRC is past SYS_CRC
+		LDA SYS_CRC
+		CMP L
+		JNZ CPM_CRC_BAD
+		LDA SYS_CRC+1
+		CMP H
+		JZ CPM_CRC_OK
+CPM_CRC_BAD:
+		CALL IPUTS
+		DB 'System CRC error: expected 0x'
+		DB 00H
+		LDA SYS_CRC+1
+		CALL HEXDUMP_A
+		LDA SYS_CRC
+		CALL HEXDUMP_A
+		CALL IPUTS
+		DB ', got 0x'
+		DB 00H
+		CALL PRN_BOOT_CRC
+		CALL IPUTS
+		DB '. Image corrupt, halted.'
+		DB CR
+		DB 00H
+		JMP ENDLESS_LOOP
+CPM_CRC_OK:
         
         XRA A
         LXI H, 0000H
@@ -110,6 +153,7 @@ CFVAR_INIT:
 		STA PCFLBA1
 		STA PCFLBA0
 		STA CFVAL
+        STA DEFERREDWR
 	IF DEBUG > 0
 	    PUSH PSW
         PUSH B
@@ -129,27 +173,13 @@ CFVAR_INIT:
 		DB CR
 		DB 00H
 		CALL IPUTS
-		DB 'CRC: '
+		DB 'CRC: 0x'
 		DB 00H
-		LXI D, CCP
-		LXI B, BIOS_STACK_END-CCP
-		LXI H, 0000H
-CPM_CRC_LOOP:
-		LDAX D
-		PUSH B
-		CALL CRC16_ARC_F
-		POP B
-		INX D
-		DCX B
-		MOV A, B
-		ORA C
-		JNZ CPM_CRC_LOOP
-		CALL PRN_ZERO_EX
-		MOV A, H
-		CALL HEXDUMP_A
-		MOV A, L
-		CALL HEXDUMP_A
-		CALL NEWLINE
+		CALL PRN_BOOT_CRC
+		CALL IPUTS
+		DB ' OK'
+		DB CR
+		DB 00H
 		XRA A
 		STA IOBYTE
 		STA CDISK
@@ -159,6 +189,13 @@ CPM_CRC_LOOP:
 ;        CPI 00H								;Check if OK
 ;        JNZ BIOS_TRYKBINIT						;Retry if not ok. TODO add limit of retries
 		JMP GOCPM
+
+PRN_BOOT_CRC:
+		LDA BOOT_CRC+1
+		CALL HEXDUMP_A
+		LDA BOOT_CRC
+		CALL HEXDUMP_A
+		RET
 	
 BIOS_WBOOT_PROC:
 		DI
@@ -166,6 +203,14 @@ BIOS_WBOOT_PROC:
 		; But we CAN set to use other areas that we KNOW are not currently in use!
 		LXI  H, BIOS_WBOOT_STACK		; 
 		SPHL
+        CALL CFFLUSHDEFFERED
+        ORA A
+        JZ BIOS_WBOOT_FLUSH_OK
+        CALL IPUTS
+        DB 'WARNING: deferred write flush failed on warm boot.'
+        DB CR
+        DB 00H
+BIOS_WBOOT_FLUSH_OK:
 	IF DEBUG > 0
 	    PUSH PSW
         PUSH B
@@ -258,7 +303,19 @@ GOCPM:
 		SHLD DISK_DMA
         
 		; EI			;Enable interrupts
-		LDA CDISK	;Load current disk number
+		; The CCP selects the drive in CDISK. If that drive does not exist, the
+		; select error warm boots back to here: without this check, for ever.
+		LDA CDISK
+		ANI 0FH
+		MOV C, A
+		CALL BIOS_SELDSK
+		MOV A, H
+		ORA L
+		LDA CDISK	;Load current disk number (keeps the flags)
+		JNZ GOCPM_DISK_OK
+		ANI 0F0H	;No such drive: go to A:, keep the user number
+		STA CDISK
+GOCPM_DISK_OK:
 		MOV C, A	;Send to the CCP
 		JMP CCP		;Go to the CP/M for further processing
 	
@@ -364,8 +421,24 @@ BIOS_SELDSK_PROC:
 		MOV A, C
         CPI 04H     ; Only four partitions supported
         JNC BIOS_SELDSK_PROC_WRNDSK
+        PUSH D
+        CALL PART_ENTRY
+        XCHG
+        CALL ISZERO32BIT        ; start address 0: no such partition
+        POP D
+        JZ BIOS_SELDSK_PROC_WRNDSK
+        PUSH D
+        MOV A, C
         STA DISK_DISK
-		LXI H, DISKA_DPH	
+        MOV L, A                ; HL = DPBASE + 16 * drive
+        MVI H, 0
+        DAD H
+        DAD H
+        DAD H
+        DAD H
+        LXI D, DPBASE
+        DAD D
+        POP D
 		RET
 BIOS_SELDSK_PROC_WRNDSK:
         LXI H, 0
@@ -536,7 +609,7 @@ BIOS_READ_PROC_RET_ERR
         MVI A, 1
         JMP BIOS_READ_PROC_RET
 BIOS_READ_PROC_RET_OK    
-        XRA A
+        XRA A			; A = 0
 BIOS_READ_PROC_RET
 		POP D
 		POP B
@@ -569,58 +642,102 @@ BIOS_WRITE_PROC:
 	ENDIF
 		PUSH B				; Now save remaining registers
 		PUSH D
-        ; Check content of C - deblocking code
+        ; C = deblocking code from the BDOS
         MOV A, C
-        CPI 2               ; Is it first sector of new track?
+        CPI 2
         JZ BIOS_WRITE_NEW_TRACK
-		; First read sector to have complete data in buffer
-		CALL CFRSECT_WITH_CACHE
-		ORA A
-		JNZ BIOS_WRITE_RET_ERR			; If we ae unable to read sector, it ends here. We would risk FS crash otherwise.
-		CALL BIOS_CALC_SECT_IN_BUFFER
-		; Now DE contains the 16-bit result of multiplying the original value by 128
-		; D holds the high byte and E holds the low byte of the result
-		; Calculate the address of the CP/M sector in the BLKDAT
-		LXI H, BLKDAT
-		MOV A, E
-		ADD L
-		MOV E, A
-		MOV A, D
-		ADC H
-		MOV D, A
-        JMP BIOS_WRITE_PERFORM
-        ; No need to calculate sector location in BLKDAT.
-        ; Thanks to deblocking code = 2 we know it is first secor of new track
-        ; Just fill remaining bytes of buffer with 0xE5 and copy secotr to the
-        ; beginning of BLKDAT. Then write.
-BIOS_WRITE_NEW_TRACK
-        LXI H, BLKDAT+128
-        LXI B, 384
-BIOS_WRITE_E5_FILL_LOOP:
-        MVI A, 0E5H
-        MOV M, A
+        CPI 1
+        JZ BIOS_WRITE_IMMEDIATELY
+        ; C=0: write can be deferred
+BIOS_WRITE_DEFERRED:
+        CALL CALC_CFLBA_FROM_PART_ADR
+        ORA A
+        JZ BIOS_WRITE_FLUSH_DEFFERED_AND_ERR
+        CALL CFRSECT_WITH_CACHE         ; cache hit: free. cache miss: flushes
+                                        ; any old dirty block first, then reads
+        ORA A
+        JNZ BIOS_WRITE_RET_ERR
+BIOS_WRITE_MERGE:
+        ; BLKDAT holds the block for CFLBA: merge the record and defer the write
+        CALL BIOS_MERGE_RECORD
+        MVI A, 1
+        STA DEFERREDWR                  ; mark dirty, no card I/O yet
+        JMP BIOS_WRITE_RET_OK
+
+BIOS_WRITE_IMMEDIATELY:
+        ; C=1: directory write, must be on the card before BDOS returns
+        CALL CALC_CFLBA_FROM_PART_ADR
+        ORA A
+        JZ BIOS_WRITE_FLUSH_DEFFERED_AND_ERR
+        CALL CFRSECT_WITH_CACHE         ; may flush a dirty block for another LBA
+        ORA A
+        JNZ BIOS_WRITE_RET_ERR
+        CALL BIOS_MERGE_RECORD
+        ; Mark dirty before writing: if the write fails the merged record
+        ; stays pending and a later flush retries it instead of dropping it.
+        MVI A, 1
+        STA DEFERREDWR
+        LXI D, BLKDAT
+        CALL CFWSECT
+        ORA A
+        JNZ BIOS_WRITE_RET_ERR
+        XRA A
+        STA DEFERREDWR                  ; block is on the card: clean
+        JMP BIOS_WRITE_RET_OK
+
+BIOS_WRITE_NEW_TRACK:
+        ; C=2: a write that allocated a new 2K block. The BDOS passes C=2 for
+        ; whichever record allocated the block: record 0 for sequential
+        ; writes, any record for random writes (BDOS 34/40). Only when it is
+        ; the block's first record is nothing of the block on the card yet:
+        ; BDOS 40 zero-fills the whole block before it writes its record
+        ; with C=2. So skip the pre-read only for the first record of a
+        ; block; any other record is an ordinary deferred write (C=0).
+        LDA DISK_SECTOR
+        ORA A
+        JNZ BIOS_WRITE_DEFERRED         ; not the first record of a CF block
+        LDA DISK_TRACK
+        SUI DPB_OFF & 0FFH
+        ANI BLS_CF-1
+        JNZ BIOS_WRITE_DEFERRED         ; not the first CF block of a 2K block
+        CALL CALC_CFLBA_FROM_PART_ADR
+        ORA A
+        JZ BIOS_WRITE_FLUSH_DEFFERED_AND_ERR
+        ; Already in the buffer: an ordinary merge (always safe)
+        LDA CFVAL
+        ORA A
+        JZ BIOS_WRITE_NEW_MISS
+        LXI H, CFLBA3
+        LXI D, PCFLBA3
+        CALL IS32BIT_EQUAL
+        ORA A
+        JNZ BIOS_WRITE_MERGE
+BIOS_WRITE_NEW_MISS:
+        ; Write out the old dirty block (if any) before BLKDAT is reused.
+        ; On failure it stays dirty and the caller gets an error.
+        CALL CFFLUSHDEFFERED
+        ORA A
+        JNZ BIOS_WRITE_RET_ERR
+        LXI H, BLKDAT                   ; the rest of the block reads as 0: BDOS 40
+                                        ; may just have zero-filled it
+        LXI B, 512
+BIOS_WRITE_FILL_LOOP:
+        MVI M, 00H
         INX H
         DCX B
         MOV A, B
         ORA C
-        JNZ BIOS_WRITE_E5_FILL_LOOP
-        LXI D, BLKDAT
-BIOS_WRITE_PERFORM:
-		; Addres of sector in BLKDAT is now in DE
-		LHLD DISK_DMA	; Load source address to HL
-		; Replace HL and DE. HL will now contain address od sector in BLKDAT and DE will store source from DISK_DMA
-		XCHG
-		LXI B, 0080H	; How many bytes to copy?
-		CALL MEMCOPY
-		; Buffer is updated with new sector data. Perform write.
-        CALL CALC_CFLBA_FROM_PART_ADR
-        ORA A         ; If A=0, no valid LBA calculated
-        JZ BIOS_WRITE_RET_ERR ; Return and report error
-		LXI D, BLKDAT
-		CALL CFWSECT
-		ORA A			; Check result
-		JNZ BIOS_WRITE_RET_ERR
-		JMP BIOS_WRITE_RET_OK				
+        JNZ BIOS_WRITE_FILL_LOOP
+        CALL CFUPDPLBA                  ; BLKDAT now describes CFLBA
+        MVI A, 1
+        STA CFVAL
+        JMP BIOS_WRITE_MERGE
+
+BIOS_WRITE_FLUSH_DEFFERED_AND_ERR:
+        ; Invalid LBA. Still try to write out a pending block; its result is
+        ; not checked (we already report an error), and on failure
+        ; DEFERREDWR stays set so the data is not abandoned.
+        CALL CFFLUSHDEFFERED
 BIOS_WRITE_RET_ERR:
         XRA A
         STA CFVAL
@@ -638,7 +755,19 @@ BIOS_WRITE_RET:
 		SPHL
 		POP H			; Restore original content of HL
 		RET
-		 
+
+; Copies the 128-byte record at DISK_DMA into its place in BLKDAT
+; (offset DISK_SECTOR*128). Clobbers A, B, C, D, E, H, L.
+BIOS_MERGE_RECORD:
+        CALL BIOS_CALC_SECT_IN_BUFFER   ; DE = sector offset within BLKDAT
+        LXI H, BLKDAT
+        DAD D                           ; HL = destination in BLKDAT
+        XCHG                            ; DE = destination
+        LHLD DISK_DMA                   ; HL = source
+        XCHG                            ; DE = source, HL = destination
+        LXI B, 0080H
+        JMP MEMCOPY
+			 
 BIOS_PRSTAT_PROC:
 		XRA A ; A = 0, Printer is never ready
 		RET
@@ -779,24 +908,24 @@ CALC_SECTOR_SHIFT_LOOP:
         JNZ CALC_SECTOR_SHIFT_LOOP  ; Repeat until done		
 		RET
         
+; HL = address of the PARTADDR entry of drive A (0-3). Clobbers A, D, E.
+PART_ENTRY:
+        ADD A
+        ADD A
+        MOV L, A
+        MVI H, 0
+        LXI D, PARTADDR
+        DAD D
+        RET
+
+; CFLBA = partition start + DISK_TRACK. Returns A = 0 if there is no partition.
 CALC_CFLBA_FROM_PART_ADR:
-        LXI H, PARTADDR
         LDA DISK_DISK
-CALC_CFLBA_LOOP_START
-        ORA A
-        JZ CALC_CFLBA_LOOP_END
-        DCR A
-        INX H
-        INX H
-        INX H
-        INX H
-        JMP CALC_CFLBA_LOOP_START
-; Check if partition address is != 0
+        CALL PART_ENTRY
         MOV D, H
         MOV E, L
-        CALL ISZERO32BIT
+        CALL ISZERO32BIT                ; keeps HL
         JZ CALC_CFLBA_RET_ERR
-CALC_CFLBA_LOOP_END:       
         MOV B, M
         INX H
         MOV C, M
@@ -949,45 +1078,68 @@ ORIGINAL_SP:	DW	0000H
 ; ** NOTE: 	This filesystem design is inefficient because it is unlikely
 ;			that ALL of the allocation blocks will ultimately get used! 
 
-DISKA_DPH:
-				DW	0000H		; XLT
-				DW	0000H		; SCRPAD
-				DW	0000H
-				DW	0000H
-				DW	DIRBUF		; DIRBUF
-				DW	DISKA_DPB	; DPB
-				DW	0000H		; CSV
-				DW	DISKA_ALV	; ALV
+; One DPH per drive (A: to D:). The BDOS keeps the allocation vector of every
+; logged-in drive, so each drive needs an ALV of its own; the DPB and DIRBUF
+; are shared.
+;					XLT, SCRPAD (3 words), DIRBUF, DPB, CSV, ALV
+DPBASE:
+				DW	0, 0, 0, 0, DIRBUF, DISKA_DPB, 0, DISKA_ALV
+				DW	0, 0, 0, 0, DIRBUF, DISKA_DPB, 0, DISKB_ALV
+				DW	0, 0, 0, 0, DIRBUF, DISKA_DPB, 0, DISKC_ALV
+				DW	0, 0, 0, 0, DIRBUF, DISKA_DPB, 0, DISKD_ALV
+
+DPB_OFF		EQU	0011H		; reserved tracks (boot area)
+BLS_CF		EQU	2048/512	; CF blocks (tracks) per allocation block
+
+DSM_VAL		EQU	4063
+ALVSIZ		EQU	(DSM_VAL/8)+1	; bytes in an allocation vector
 
 DISKA_DPB:
 				DW	4			; SPT (four 128 bytes per 512 byte track)
 				DB	4			; BSH (for BLS 2048)
 				DB	15			; BLM (for BLS 2048)
 				DB	00H			; EXM
-				DW	4063		; DSM (max allocation number)
+				DW	DSM_VAL		; DSM (max allocation number)
 				DW	511			; DRM
 				DB	0FFH		; AL0
 				DB	00H			; AL1
 				DW	0000H		; CKS
-				DW	0011H		; OFF
+				DW	DPB_OFF		; OFF
+
+; Expected CRC-16/ARC of CCP..SYS_CRC-1. crc.py --patch writes it into the
+; last two bytes of cpm22.bin, so this must stay the last initialized data
+; of the BIOS: only DS may follow (p2bin does not store trailing DS).
+SYS_CRC:		DW	0FFFFH
+
+BOOT_CRC:		DS	2		; CRC computed at cold boot
 				
-DISKA_ALV:
-				DS	(4065/8)+1
-DISKA_ALV_END
+DISKA_ALV:		DS	ALVSIZ
+DISKB_ALV:		DS	ALVSIZ
+DISKC_ALV:		DS	ALVSIZ
+DISKD_ALV:		DS	ALVSIZ
 
 DIRBUF
 				DS 	128
 BIOS_WBOOT_STACK
 
-BIOS_STACK_END
-				DS 128
-BIOS_STACK
+; The BIOS stack lives above the system variables, in the RAM the bootloader
+; used for its stack: free once CP/M runs, and outside the CRC-checked image.
+; It grows down from just below the 8259 interrupt vectors (IR_VECTORS_RAM).
+BIOS_STACK		EQU	0FFE0H
+
+	IF CCP <> LOAD_BASE
+		error "CCP differs from LOAD_BASE, where the boot loader puts it!"
+	ENDIF
 
 	IF $ < BIOS_BOOT
 		error "BIOS rolled over memory!"
 	ENDIF
-	
+
 	IF $ >= SYSTEM_VARIABLES
 		error "Bios overwritten system variables!"
+	ENDIF
+
+	IF STKLMT+1+128 > BIOS_STACK
+		error "Less than 128 bytes for the BIOS stack!"
 	ENDIF
 		END
