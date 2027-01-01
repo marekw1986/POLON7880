@@ -18,7 +18,7 @@
 ;*     what the CPU executes if it reads FFH during an interrupt
 ;*     acknowledge) has its own counter.
 ;*
-;*  The test code runs at D000H (common memory, below the CCP), so it
+;*  The test code runs at D000H (common memory, below the BDOS), so it
 ;*  can switch the bank area away under itself.
 ;*
 ;**************************************************************
@@ -32,7 +32,7 @@ BDOS    equ     0005H
 CR      equ     0DH
 LF      equ     0AH
 RUNADR  equ     0D000H          ; where the test runs (common area)
-STACK   equ     0DBF0H          ; below the CCP at DC00H
+STACK   equ     0DBF0H          ; below the BDOS at DE06H; the CCP is reloaded on exit
 PASSES  equ     256
 SEGLO   equ     9               ; first and last segment tested
 SEGHI   equ     15

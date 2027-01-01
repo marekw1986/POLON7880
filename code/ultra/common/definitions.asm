@@ -116,5 +116,8 @@ DMA_STATUS			EQU		DMA_BASE+8
 SCREEN_MAX_Y		EQU		24
 SCREEN_MAX_X		EQU		10
 
-LOAD_BASE			EQU		0DC00H
+; CP/M load address: the CCP. Must match CCP in CPM/bios.asm and the origins
+; in CPM/Makefile. The boot loader has it built in: after a change, reflash the
+; EPROM and rewrite the boot tracks of the card together.
+LOAD_BASE			EQU		0D600H
 BIOS_ADDR           EQU     LOAD_BASE+1600H

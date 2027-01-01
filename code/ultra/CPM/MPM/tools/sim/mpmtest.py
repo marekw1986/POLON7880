@@ -117,10 +117,10 @@ def main(argv=None):
     b = Board(cf, echo=a.verbose, rtc_cf=0x06 if a.rtc_stopped else 0x04)
     cpm = Path(a.cpm).read_bytes()
     # as the boot loader leaves it: latch 80H (EPROM below C000H, RAM
-    # segment 8 above), CP/M loaded at DC00H, jump to the BIOS cold start
+    # segment 8 above), CP/M loaded at D600H, jump to the BIOS cold start
     b.set_latch(0x80)
-    b.mem[0x8DC00:0x8DC00 + len(cpm)] = cpm
-    b.cpu.pc = 0xF200
+    b.mem[0x8D600:0x8D600 + len(cpm)] = cpm
+    b.cpu.pc = 0xEC00
     b.cpu.sp = 0xFFDF
     b.cf_glitch = a.cf_glitch
     part0 = cf[PART_LBA * 512:(PART_LBA + PART_SECTORS) * 512]

@@ -31,13 +31,15 @@ ccp.asm bdos.asm:
 	sed -i '/.cpu	8080/d' ./ccp.asm
 	rm -rf ./cpm22
 	
-ccp.p ccp.lst: ccp.asm
-	asl -D origin=0dc00h -o ccp.p -L -OLIST ccp.lst ccp.asm -cpu 8080
+# CP/M addresses: CCP = LOAD_BASE in ../common/definitions.asm, BDOS = CCP+806h.
+# The Makefile is a prerequisite so that a changed origin rebuilds both.
+ccp.p ccp.lst: ccp.asm Makefile
+	asl -D origin=0d600h -o ccp.p -L -OLIST ccp.lst ccp.asm -cpu 8080
 
-bdos.p bdos.lst: bdos.asm
-	asl -D origin=0e406h -o bdos.p -L -OLIST bdos.lst bdos.asm -cpu 8080
+bdos.p bdos.lst: bdos.asm Makefile
+	asl -D origin=0de06h -o bdos.p -L -OLIST bdos.lst bdos.asm -cpu 8080
 	
-bios.p bios.lst: bios.asm
+bios.p bios.lst: bios.asm cf.asm utils.asm variables.asm ../common/definitions.asm ../common/hexdump.asm
 	asl -o bios.p -L -OLIST bios.lst bios.asm -cpu 8080
 	
 cpm22.bin: ccp.p bdos.p bios.p crc.py

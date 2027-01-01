@@ -82,7 +82,14 @@ INIT:   LXI  H, 0000H
         LXI H, IR_VECTORS_RAM           ;DESTINATION
         CALL MEMCOPY
 
-        ; Wait before initializing CF card
+        ; Printed before the delay: if this shows, then CPU, EPROM, RAM and UART work
+        CALL NEWLINE
+        CALL IPUTS
+        DB 'POLON 7880 boot loader'
+        DB 00H
+        CALL NEWLINE
+
+        ; Wait before initializing CF card (about 3 s)
 		MVI C, 255
 		CALL DELAY
         MVI C, 255
@@ -96,19 +103,14 @@ INIT:   LXI  H, 0000H
 		DB 'CF CARD: '
 		DB 00H
 		CALL CFINIT
-		ORA A								; Check if CF_WAIT during initialization timeouted
-		JZ GET_CFINFO
-		CALL IPUTS
-		DB 'missing'
-		DB 00H
-		CALL NEWLINE
-		JMP $
-GET_CFINFO:
+		JNZ CF_FAILED
         CALL CFINFO
+        JNZ CF_FAILED
         CALL IPUTS
         DB 'Received MBR: '
         DB 00H
         CALL CFGETMBR
+        JNZ CF_FAILED
         ; HEXDUMP MBR - START
         ;LXI D, LOAD_BASE
         ;MVI B, 128
@@ -134,6 +136,14 @@ GET_CFINFO:
         CPI 0AAH
         JNZ LOG_FAULTY_MBR
         JMP LOG_PARTITION_TABLE
+; Common end for all CF errors: A = error code, DE = end of the data read
+CF_FAILED:
+		CALL CFPRERR
+		CALL IPUTS
+		DB 'Boot stopped. Reset.'
+		DB 00H
+		CALL NEWLINE
+		JMP $
 LOG_FAULTY_MBR:
 		CALL IPUTS
 		DB 'ERROR: faulty MBR'
@@ -184,13 +194,7 @@ CHECK_PARTITION1_SIZE:
 BOOT_CPM:
 		DI
         CALL LOAD_PARTITION1
-        ORA A
-        JZ JUMP_TO_CPM
-        CALL IPUTS
-        DB 'CP/M load error. Reset.'
-        DB 00H
-        CALL ENDLESS_LOOP
-JUMP_TO_CPM:
+        JNZ CF_FAILED
         CALL NEWLINE
         CALL IPUTS
         DB 'Load successfull.'
@@ -318,6 +322,12 @@ KBDSFFL DS	 1							;Keyboard Shift flag
 KBDOLD	DS	 1							;Keyboard old data
 KBDNEW	DS	 1							;Keyboard new data
 STKLMT: DS   1                          ;TOP LIMIT FOR STACK
+
+; Used while the CP/M image (D600H-F7FFH) is loaded; it ends below all of
+; these variables.
+		ORG	 0FE00H
+CFSTAT: DS   1                          ;Last CF status read
+CFSECT: DS   1                          ;Sectors left to read
 
 CR      EQU  0DH
 LF      EQU  0AH

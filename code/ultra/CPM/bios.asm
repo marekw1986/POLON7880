@@ -1,6 +1,6 @@
         include "variables.asm"
 
-CCP		EQU	0DC00H   ; was 2200H
+CCP		EQU	0D600H   ; LOAD_BASE in common/definitions.asm
 BDOS	EQU CCP+806H
 BIOS	EQU CCP+1600H
 CDISK	EQU	0004H
@@ -19,7 +19,7 @@ DEBUG	EQU 0
 ;*
 ;**************************************************************
 		
-		org 0F200H   ; was 3800H
+		org 0EC00H   ; CCP+1600H
 	IF $ != CCP+1600H
 		error "BIOS begins at wrong address!"
 	ENDIF	
@@ -305,7 +305,19 @@ GOCPM:
 		SHLD DISK_DMA
         
 		; EI			;Enable interrupts
-		LDA CDISK	;Load current disk number
+		; The CCP selects the drive in CDISK. If that drive does not exist, the
+		; select error warm boots back to here: without this check, for ever.
+		LDA CDISK
+		ANI 0FH
+		MOV C, A
+		CALL BIOS_SELDSK
+		MOV A, H
+		ORA L
+		LDA CDISK	;Load current disk number (keeps the flags)
+		JNZ GOCPM_DISK_OK
+		ANI 0F0H	;No such drive: go to A:, keep the user number
+		STA CDISK
+GOCPM_DISK_OK:
 		MOV C, A	;Send to the CCP
 		JMP CCP		;Go to the CP/M for further processing
 	
@@ -410,8 +422,24 @@ BIOS_SELDSK_PROC:
 		MOV A, C
         CPI 04H     ; Only four partitions supported
         JNC BIOS_SELDSK_PROC_WRNDSK
+        PUSH D
+        CALL PART_ENTRY
+        XCHG
+        CALL ISZERO32BIT        ; start address 0: no such partition
+        POP D
+        JZ BIOS_SELDSK_PROC_WRNDSK
+        PUSH D
+        MOV A, C
         STA DISK_DISK
-		LXI H, DISKA_DPH	
+        MOV L, A                ; HL = DPBASE + 16 * drive
+        MVI H, 0
+        DAD H
+        DAD H
+        DAD H
+        DAD H
+        LXI D, DPBASE
+        DAD D
+        POP D
 		RET
 BIOS_SELDSK_PROC_WRNDSK:
         LXI H, 0
@@ -691,15 +719,16 @@ BIOS_WRITE_NEW_MISS:
         CALL CFFLUSHDEFFERED
         ORA A
         JNZ BIOS_WRITE_RET_ERR
-        LXI H, BLKDAT                   ; unwritten sectors read as E5
+        LXI H, BLKDAT                   ; the rest of the block reads as 0: BDOS 40
+                                        ; may just have zero-filled it
         LXI B, 512
-BIOS_WRITE_E5_FILL_LOOP:
-        MVI M, 0E5H
+BIOS_WRITE_FILL_LOOP:
+        MVI M, 00H
         INX H
         DCX B
         MOV A, B
         ORA C
-        JNZ BIOS_WRITE_E5_FILL_LOOP
+        JNZ BIOS_WRITE_FILL_LOOP
         CALL CFUPDPLBA                  ; BLKDAT now describes CFLBA
         MVI A, 1
         STA CFVAL
@@ -880,24 +909,24 @@ CALC_SECTOR_SHIFT_LOOP:
         JNZ CALC_SECTOR_SHIFT_LOOP  ; Repeat until done		
 		RET
         
+; HL = address of the PARTADDR entry of drive A (0-3). Clobbers A, D, E.
+PART_ENTRY:
+        ADD A
+        ADD A
+        MOV L, A
+        MVI H, 0
+        LXI D, PARTADDR
+        DAD D
+        RET
+
+; CFLBA = partition start + DISK_TRACK. Returns A = 0 if there is no partition.
 CALC_CFLBA_FROM_PART_ADR:
-        LXI H, PARTADDR
         LDA DISK_DISK
-CALC_CFLBA_LOOP_START
-        ORA A
-        JZ CALC_CFLBA_LOOP_END
-        DCR A
-        INX H
-        INX H
-        INX H
-        INX H
-        JMP CALC_CFLBA_LOOP_START
-; Check if partition address is != 0
+        CALL PART_ENTRY
         MOV D, H
         MOV E, L
-        CALL ISZERO32BIT
+        CALL ISZERO32BIT                ; keeps HL
         JZ CALC_CFLBA_RET_ERR
-CALC_CFLBA_LOOP_END:       
         MOV B, M
         INX H
         MOV C, M
@@ -1050,25 +1079,28 @@ ORIGINAL_SP:	DW	0000H
 ; ** NOTE: 	This filesystem design is inefficient because it is unlikely
 ;			that ALL of the allocation blocks will ultimately get used! 
 
-DISKA_DPH:
-				DW	0000H		; XLT
-				DW	0000H		; SCRPAD
-				DW	0000H
-				DW	0000H
-				DW	DIRBUF		; DIRBUF
-				DW	DISKA_DPB	; DPB
-				DW	0000H		; CSV
-				DW	DISKA_ALV	; ALV
+; One DPH per drive (A: to D:). The BDOS keeps the allocation vector of every
+; logged-in drive, so each drive needs an ALV of its own; the DPB and DIRBUF
+; are shared.
+;					XLT, SCRPAD (3 words), DIRBUF, DPB, CSV, ALV
+DPBASE:
+				DW	0, 0, 0, 0, DIRBUF, DISKA_DPB, 0, DISKA_ALV
+				DW	0, 0, 0, 0, DIRBUF, DISKA_DPB, 0, DISKB_ALV
+				DW	0, 0, 0, 0, DIRBUF, DISKA_DPB, 0, DISKC_ALV
+				DW	0, 0, 0, 0, DIRBUF, DISKA_DPB, 0, DISKD_ALV
 
 DPB_OFF		EQU	0011H		; reserved tracks (boot area)
 BLS_CF		EQU	2048/512	; CF blocks (tracks) per allocation block
+
+DSM_VAL		EQU	4063
+ALVSIZ		EQU	(DSM_VAL/8)+1	; bytes in an allocation vector
 
 DISKA_DPB:
 				DW	4			; SPT (four 128 bytes per 512 byte track)
 				DB	4			; BSH (for BLS 2048)
 				DB	15			; BLM (for BLS 2048)
 				DB	00H			; EXM
-				DW	4063		; DSM (max allocation number)
+				DW	DSM_VAL		; DSM (max allocation number)
 				DW	511			; DRM
 				DB	0FFH		; AL0
 				DB	00H			; AL1
@@ -1082,9 +1114,10 @@ SYS_CRC:		DW	0FFFFH
 
 BOOT_CRC:		DS	2		; CRC computed at cold boot
 				
-DISKA_ALV:
-				DS	(4065/8)+1
-DISKA_ALV_END
+DISKA_ALV:		DS	ALVSIZ
+DISKB_ALV:		DS	ALVSIZ
+DISKC_ALV:		DS	ALVSIZ
+DISKD_ALV:		DS	ALVSIZ
 
 DIRBUF
 				DS 	128
@@ -1094,6 +1127,10 @@ BIOS_WBOOT_STACK
 ; used for its stack: free once CP/M runs, and outside the CRC-checked image.
 ; It grows down from just below the 8259 interrupt vectors (IR_VECTORS_RAM).
 BIOS_STACK		EQU	0FFE0H
+
+	IF CCP <> LOAD_BASE
+		error "CCP differs from LOAD_BASE, where the boot loader puts it!"
+	ENDIF
 
 	IF $ < BIOS_BOOT
 		error "BIOS rolled over memory!"
