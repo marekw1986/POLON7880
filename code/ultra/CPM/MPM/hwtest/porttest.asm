@@ -10,18 +10,22 @@
 ;*
 ;*  Sources, each read over and over and compared with its first
 ;*  value (unrolled: 8 IN's per loop, each followed by CMP/CNZ):
-;*      40H  SCN2681 MR2A (channel A mode register 2)
+;*      60H  SCN2681 MR2A (channel A mode register 2)
 ;*      59H  8259 mask register (OCW1)
 ;*      37H  CF card status
 ;*      RAM  a constant byte (control)
 ;*
-;*  It also shows one read of most of 40H..4FH: on this board the
-;*  2681 is selected for 40H..47H only (IC4.B decodes A3).
+;*  It also shows one read of the 2681 registers that can be read
+;*  without side effects (60H-6DH), of the mirror at 70H/71H, and of
+;*  40H/41H, where the first boards had the 2681 and the current IO
+;*  board has nothing (an undriven port reads back its own number).
 ;*
 ;**************************************************************
 
         cpu     8080
         page    0
+
+        include "../../../common/definitions.asm"
 
 BDOS    equ     0005H
 CR      equ     0DH
@@ -50,8 +54,9 @@ NOARG:  MVI     C, 12
         LXI     D, MSG_MPM
 SHOWOS: CALL    PRINT
 
-        ; one read of the 40H..4FH ports that are safe to read (not
-        ; 42H/4AH, reserved, nor 43H/4BH, which would take a character)
+        ; one read of each port in RAWTAB: not the reserved registers
+        ; (2, A, C), nor RHRA/RHRB (3, B), which would take a received
+        ; character, nor E/F, which start and stop the counter
         LXI     D, MSG_RAW
         CALL    PRINT
         LXI     H, RAWTAB
@@ -68,10 +73,14 @@ RAWIN:  IN      0
         CALL    PCHAR
         INX     H
         JMP     RAW1
-RAWTAB: DB      40H, 41H, 44H, 45H, 46H, 47H, 48H, 49H, 4CH, 4DH, 4EH, 4FH, 0
+RAWTAB: DB      SCC2681_MR2A, SCC2681_SRA, SCC2681_IPCR, SCC2681_ISR
+        DB      SCC2681_CTU, SCC2681_CTL, SCC2681_MR2B, SCC2681_SRB
+        DB      SCC2681_IP
+        DB      SCC2681_MR2A + 10H, SCC2681_SRA + 10H   ; mirror
+        DB      40H, 41H, 0                             ; nothing there
 RAW2:
 
-        MVI     A, 40H
+        MVI     A, SCC2681_MR2A
         LXI     D, MSG_P40
         CALL    PORTRUN
         MVI     A, 59H
@@ -274,9 +283,9 @@ MSG_CPM:
 MSG_MPM:
         DB      CR, LF, "PORTTEST under MP/M (64 Hz tick interrupts)$"
 MSG_RAW:
-        DB      CR, LF, "IN 40H..4FH: $"
+        DB      CR, LF, "IN: $"
 MSG_P40:
-        DB      CR, LF, "40H 2681 MR2A:  $"
+        DB      CR, LF, "60H 2681 MR2A:  $"
 MSG_P59:
         DB      CR, LF, "59H 8259 mask:  $"
 MSG_P37:

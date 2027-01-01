@@ -8,7 +8,8 @@
     triggered.  Only auto EOI is modelled (the XIOS uses it).
   - M6242B RTC (ports 00H..0FH): CD/CE/CF, the STD.P period interrupt in
     interrupt mode on IR3 (through the 7406).
-  - SCN2681 DUART (ports 40H..4FH): channels A/B polled, the counter/timer
+  - SCN2681 DUART (ports 60H..6FH, mirrored at 70H..7FH: CS_3 on the
+    current IO board): channels A/B polled, the counter/timer
     in timer mode with the counter ready interrupt on IR2.
   - CF card (ports 30H..37H): ATA PIO, LBA, 8-bit data.
 """
@@ -365,8 +366,8 @@ class Board:
         if 0x30 <= port <= 0x37:
             self.cf_in = True                   # for the fault model in run()
             return self.cf.inp(port - 0x30)
-        if 0x40 <= port <= 0x4F:
-            return self.duart.inp(port - 0x40, self.echo)
+        if 0x60 <= port <= 0x7F:
+            return self.duart.inp(port & 0x0F, self.echo)
         if port in (0x58, 0x59):
             return self.pic.inp(port - 0x58)
         return 0xFF
@@ -376,8 +377,8 @@ class Board:
             self.rtc.out(port, v)
         elif 0x30 <= port <= 0x37:
             self.cf.out(port - 0x30, v)
-        elif 0x40 <= port <= 0x4F:
-            self.duart.out(port - 0x40, v, self.echo)
+        elif 0x60 <= port <= 0x7F:
+            self.duart.out(port & 0x0F, v, self.echo)
         elif port in (0x58, 0x59):
             self.pic.out(port - 0x58, v)
         elif port == 0xE0:

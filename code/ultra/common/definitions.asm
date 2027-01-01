@@ -9,37 +9,40 @@ PORT_74273   		EQU		0E0H
 ;CONTR_W_8253 		EQU 	4BH
 
 
-SCC2681_MR1A        EQU     40H
-SCC2681_MR2A        EQU     40H
-SCC2681_SRA         EQU     41H
-SCC2681_BRG_EXT     EQU     42H
-SCC2681_RHRA        EQU     43H
-SCC2681_IPCR        EQU     44H
-SCC2681_ISR         EQU     45H
-SCC2681_CTU         EQU     46H
-SCC2681_CTL         EQU     47H
-SCC2681_MR1B        EQU     48H
-SCC2681_MR2B        EQU     48H
-SCC2681_SRB         EQU     49H
-SCC2681_1_16_TST    EQU     4AH
-SCC2681_RHRB        EQU     4BH
-SCC2681_SCRPAD      EQU     4CH
-SCC2681_IP          EQU     4DH
-SCC2681_START_CNT   EQU     4EH
-SCC2681_STOP_CNT    EQU     4FH
-SCC2681_CSRA        EQU     41H
-SCC2681_CRA         EQU     42H
-SCC2681_THRA        EQU     43H
-SCC2681_ACR         EQU     44H
-SCC2681_IMR         EQU     45H
-SCC2681_CRUR        EQU     46H
-SCC2681_CTLR        EQU     47H
-SCC2681_CSRB        EQU     49H
-SCC2681_CRB         EQU     4AH
-SCC2681_THRB        EQU     4BH
-SCC2681_OPCR        EQU     4DH
-SCC2681_SETOP       EQU     4EH
-SCC2681_RSTOP       EQU     4FH
+; SCN2681 DUART: CS_3 (60H-7FH) on the IO board since the December 2026
+; revision; all 16 registers at 60H-6FH, mirrored at 70H-7FH. The first
+; boards decoded it for 40H-47H only (registers 0-7).
+SCC2681_MR1A        EQU     60H
+SCC2681_MR2A        EQU     60H
+SCC2681_SRA         EQU     61H
+SCC2681_BRG_EXT     EQU     62H
+SCC2681_RHRA        EQU     63H
+SCC2681_IPCR        EQU     64H
+SCC2681_ISR         EQU     65H
+SCC2681_CTU         EQU     66H
+SCC2681_CTL         EQU     67H
+SCC2681_MR1B        EQU     68H
+SCC2681_MR2B        EQU     68H
+SCC2681_SRB         EQU     69H
+SCC2681_1_16_TST    EQU     6AH
+SCC2681_RHRB        EQU     6BH
+SCC2681_SCRPAD      EQU     6CH
+SCC2681_IP          EQU     6DH
+SCC2681_START_CNT   EQU     6EH
+SCC2681_STOP_CNT    EQU     6FH
+SCC2681_CSRA        EQU     61H
+SCC2681_CRA         EQU     62H
+SCC2681_THRA        EQU     63H
+SCC2681_ACR         EQU     64H
+SCC2681_IMR         EQU     65H
+SCC2681_CRUR        EQU     66H
+SCC2681_CTLR        EQU     67H
+SCC2681_CSRB        EQU     69H
+SCC2681_CRB         EQU     6AH
+SCC2681_THRB        EQU     6BH
+SCC2681_OPCR        EQU     6DH
+SCC2681_SETOP       EQU     6EH
+SCC2681_RSTOP       EQU     6FH
 
 PIC_8259_LOW		EQU		58H
 PIC_8259_HIGH		EQU		59H
