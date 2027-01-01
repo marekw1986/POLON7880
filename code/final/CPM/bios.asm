@@ -43,6 +43,11 @@ BIOS_SECTRN: JMP      BIOS_SECTRN_PROC
 
 BIOS_BOOT_PROC:
 		DI
+		; Mask all 8259 interrupts: the boot loader leaves the timer enabled, but
+		; its ISRs are in the EPROM, which is shadowed below. Without this, a
+		; program that executes EI (DDT does) would jump into program memory.
+		MVI  A, 0FFH
+		OUT  PIC_8259_HIGH
         
         ; Turn on ROM shadowing
 		MVI  A, 084H
@@ -122,7 +127,6 @@ CPM_CRC_BAD:
 		JMP ENDLESS_LOOP
 CPM_CRC_OK:
         
-        XRA A
         LXI H, 0000H
         LXI B, CCP
 ZERO_LOOP:
@@ -323,6 +327,8 @@ BIOS_CONST_PROC:
         IN   UART_8251_CTRL
         NOP                             ;STATUS BIT FLIPPED?
         ANI  RxRDY_MASK                 ;MASK STATUS BIT
+		RZ                              ;A = 00H: no character
+		MVI  A, 0FFH                    ;A = 0FFH: ready (BDOS tests bit 0, RxRDY is bit 1)
 		RET
 	
 BIOS_CONIN_PROC:
@@ -546,8 +552,7 @@ BIOS_READ_PROC:
 	ENDIF
 		; If no error there should be 0 in A
 		ORA A
-		JZ BIOS_READ_PROC_GET_SECT		; No error, just read sector. Otherwise report error and return.
-        JMP BIOS_READ_PROC_RET_ERR		; Return
+		JNZ BIOS_READ_PROC_RET_ERR		; Report error and return. Otherwise just read sector.
 BIOS_READ_PROC_GET_SECT:
         CALL BIOS_CALC_SECT_IN_BUFFER
 		; Now DE contains the 16-bit result of multiplying the original value by 128
