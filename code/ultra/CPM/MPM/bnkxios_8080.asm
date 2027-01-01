@@ -25,7 +25,7 @@
 ;*  channel B (console 1), polled through XDOS function 131.
 ;*  Disks A:..D: are the four primary MBR partitions of the CF card,
 ;*  in the same format as the CP/M 2.2 BIOS (8 MB, 512-byte blocks
-;*  as tracks of four 128-byte sectors, 17 reserved tracks).
+;*  as tracks of four 128-byte sectors, no reserved tracks).
 ;*
 ;**************************************************************
 
@@ -143,7 +143,7 @@ NPOLL           equ     2 * NCONS
 
 ; disks
 NDISKS          equ     4
-DSM_VAL         equ     4063            ; as in the CP/M 2.2 BIOS
+DSM_VAL         equ     4095            ; whole 8 MB, as in the CP/M 2.2 BIOS
 ALVSIZ          equ     (DSM_VAL / 8) + 2
 
 ;**************************************************************
@@ -419,6 +419,8 @@ FLUSH:  LDA     BUFVAL
         RET
 
 ; read the MBR, take the start LBAs of the four primary partitions.
+; A partition under 16384 sectors (8 MB) counts as missing: the BDOS
+; would write past its end.
 ; A = 0 ok, 1 no valid MBR (no drives then)
 READMBR:
         LXI     H, PARTADDR
@@ -450,8 +452,30 @@ READMBR2:
         INX     D
         DCR     C
         JNZ     READMBR2
+        INX     H                       ; HL -> size, bits 8-15
+        MOV     A, M
+        INX     H
+        CPI     40H                     ; 4000H sectors = 8 MB
+        JNC     READMBR3
+        MOV     A, M
+        INX     H
+        ORA     M
+        DCX     H
+        JNZ     READMBR3
+        PUSH    H                       ; too small: clear the start LBA
+        LXI     H, -4
+        DAD     D
+        MVI     M, 0
+        INX     H
+        MVI     M, 0
+        INX     H
+        MVI     M, 0
+        INX     H
+        MVI     M, 0
+        POP     H
+READMBR3:
         PUSH    D
-        LXI     D, 12                   ; to the next partition entry
+        LXI     D, 10                   ; to the next partition entry
         DAD     D
         POP     D
         DCR     B
@@ -952,7 +976,7 @@ DPBASE: DW      0, 0, 0, 0, DIRBUF, DPBLK, 0, ALV0
         DW      0, 0, 0, 0, DIRBUF, DPBLK, 0, ALV2
         DW      0, 0, 0, 0, DIRBUF, DPBLK, 0, ALV3
 
-DPB_OFF equ     17                      ; reserved tracks
+DPB_OFF equ     0                       ; reserved tracks: none
 BLS_CF  equ     2048 / 512              ; CF blocks (tracks) per 2K block
 
 DPBLK:  DW      4                       ; SPT: 4 x 128 bytes per 512-byte block

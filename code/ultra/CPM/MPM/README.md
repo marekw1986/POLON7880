@@ -4,19 +4,21 @@ This directory builds banked MP/M II for the board. It is a port of the Kobalt18
 
 | File         | What it is                                                     |
 |--------------|----------------------------------------------------------------|
-| `MPMLDR.COM` | DRI MPMLDR with the POLON 7880 LDRBIOS. Run it under CP/M 2.2  |
-| `MPM.SYS`    | The generated system image. MPMLDR loads it                    |
+| `MPM.SYS`    | The generated system image. `../mkrom.py` puts it into the EPROM |
+| `build/mpmboot.bin` | The loader that starts MP/M from the EPROM              |
+| `MPMLDR.COM` | DRI MPMLDR with the POLON 7880 LDRBIOS: starts `MPM.SYS` from the card, under CP/M 2.2 |
 | `SYSTEM.DAT` | The system data page, for reference or for a later GENSYS run  |
-| `mpm.img`    | An 8 MB CP/M partition: the CP/M boot tracks, `../filesystem`, MP/M, the DRI utilities, and the programs and games of the CP/M image (Adventure, MBASIC/TBASIC/SURVEY, Zork I, `TIME.COM`) |
+| `mpm.img`    | An 8 MB disk for both systems: `../filesystem`, MP/M, the DRI utilities, and the programs and games of the CP/M image (Adventure, MBASIC/TBASIC/SURVEY, Zork I, `TIME.COM`) |
 | `mpm-test.img` | `mpm.img` plus the hardware test programs (`MMUTEST.COM`) |
 
 ## Usage
 
 ```bash
 make            # downloads dist/ on first use, builds MPMLDR.COM + MPM.SYS
-make image      # mpm.img (also rebuilds ../cpm22.bin)
+make image      # mpm.img
+make -C ..      # ../eprom.bin (boot loader, CP/M, MP/M) and all disk images
 make test-image # mpm-test.img: mpm.img plus the hardware tests
-make test       # boots mpm.img in the 8080 simulator and checks the result
+make -j3 test   # boots ../eprom.bin with mpm.img in the 8080 simulator and checks the result
 make map        # prints the MP/M memory map
 make clean      # build results; distclean also removes dist/
 ```
@@ -27,22 +29,25 @@ Board settings, which are passed to both the XIOS and GENSYS:
 |-----------|---------|----------------------------------------------------------|
 | `TICKSRC` | `rtc`   | `rtc`: M6242B STD.P on 8259 IR3, 64 ticks/s. `duart`: SCN2681 counter/timer on IR2 |
 | `TICKS`   | `50`    | Ticks per second with `TICKSRC=duart`. Fixed at 64 with the RTC |
-| `NCONS`   | `1`     | 1 = DUART channel A; 2 = channels A and B                |
+| `NCONS`   | `2`     | 1 = DUART channel A; 2 = channels A and B                |
 | `BAUDB`   | `9600`  | Channel B baud rate: 1200, 2400, 4800, 9600 or 19200. Channel A keeps the CP/M BIOS setting |
 | `NBANKS`  | `7`     | Number of 48K user banks                                 |
 | `RSPS`    | `ABORT SCHED SPOOL MPMSTAT` | Resident system processes to include |
 
-Example: `make NCONS=2 TICKSRC=duart image`. A change to a setting triggers a full rebuild. All other GENSYS answers are in `gensys.cfg`.
+Example: `make NCONS=1 TICKSRC=duart` in the directory above, which passes the settings on; give them there, or the next build of `../eprom.bin` goes back to the defaults. A change to a setting triggers a full rebuild. All other GENSYS answers are in `gensys.cfg`.
 
-Tools needed: `asl` and `p2bin` (Macro Assembler AS), `python3`, `curl`, `unzip`, and cpmtools (`mkfs.cpm`, `cpmcp`, `cpmchattr`, using the `polon-2k-8m` diskdef in `../diskdefs`). `make image` also needs z88dk (`/opt/z88dk/bin/zcc`) to build `../time/TIME.COM`.
+Tools needed: `asl` and `p2bin` (Macro Assembler AS), `python3`, `curl`, `unzip`, and cpmtools (`mkfs.cpm`, `cpmcp`, `cpmchattr`, using the `polon-2k-8m-rom` diskdef in `../diskdefs`). `make image` also needs z88dk (`/opt/z88dk/bin/zcc`) to build `../time/TIME.COM`.
 
 The programs taken from the CP/M image are set by `EXTRA_DIRS` (default `adventure/adv-B03 basic zork1`) and `EXTRA_FILES` (default `time/TIME.COM`), both relative to the CP/M directory; missing directories are skipped. `COMPAT` (default `ZORK1.COM:3`) sets MP/M's CP/M compatibility attributes: F3' lets Zork's RESTORE close its file despite an FCB checksum error.
 
 ## Booting
 
-1. Write `mpm.img` (or `mpm-test.img`) to the first partition of the CF card. It is a complete replacement for the CP/M disk A:, boot tracks included. Alternatively, copy only `MPMLDR.COM` and `MPM.SYS` to your existing A:.
-2. Boot CP/M as usual and type `MPMLDR`.
-3. The `0A>` prompt appears on DUART channel A. Console 1, if you configured it, starts in user 1.
+1. Program `../eprom.bin` (128 KB) at address 0 of the 27C4001.
+2. Write `mpm.img` (or `mpm-test.img`) to the start of the first partition of the CF card, which must have at least 16384 sectors. The disks have no reserved tracks any more: the boot loader refuses a card in the old layout if its first partition has CP/M on it; reformat the other partitions yourself. `../diskdefs` still has the old layout as `polon-2k-8m`, to copy files off old cards.
+3. After a reset the boot loader asks for the system: `1` starts MP/M, `2` CP/M. Without a key MP/M starts after 5 seconds.
+4. The `0A>` prompt appears on DUART channel A. Console 1, on channel B, starts in user 1 (`1A>`).
+
+To try a new `MPM.SYS` without programming the EPROM, copy it to A:, start CP/M and type `MPMLDR`.
 
 If the XIOS prints `XIOS: no tick from the RTC (STD.P, IR3)` at startup, the RTC interrupt does not reach the 8259. MP/M still starts, but its clock stands still and anything that waits on time (for example the `SCHED` process) hangs. Rebuild with `TICKSRC=duart` to use the DUART timer instead.
 
@@ -52,6 +57,7 @@ The DRI `.PRL` and `.COM` utilities are in user 0 with the SYS attribute set, so
 
 * `dist/`: holds the DRI `mpm2dist.zip` from cpm.z80.de. The build takes RESBDOS, XDOS, BNKBDOS, BNKXDOS, TMP, the RSPs/BRSs and MPMLDR from it, unmodified. They are 8080 code; GENSYS is told `z80 = N`.
 * `bnkxios_8080.asm`: the banked XIOS. It is assembled twice, at 0000h and at 0100h, and `tools/mkspr.py` diffs the two images into `BNKXIOS.SPR` (the GENMOD method).
+* `mpmboot_8080.asm`: the EPROM loader (see Design).
 * `ldrbios_8080.asm`: the LDRBIOS at 1700h. It is appended to the first 1600h bytes of DRI `MPMLDR.COM`.
 * `tools/gensys.py`: a port of GENSYS.PLM that runs on the host. `--map` prints the layout.
 * `cf_mpm.asm`: CF ATA PIO in LBA mode, 512-byte block I/O.
@@ -80,9 +86,11 @@ Each tick sets flag 1 while a process is delayed, every TICKS-th tick sets flag 
 
 **Consoles.** Console 0 is DUART channel A and console 1 is channel B. Both are polled: CONIN and CONOUT call XDOS poll (function 131) through POLLDEVICE. As in the CP/M BIOS, output waits for TxEMT. The IDLE entry is empty, so the dispatcher runs whenever the system is idle.
 
-**Disks.** A: to D: are the four MBR partitions, with the same DPB as the CP/M BIOS. Writes are deferred through a single 512-byte block cache, and SETDMA FFFFh flushes it, as the MP/M XIOS interface specifies. Directory checksums are enabled (CKS 8000h, a non-removable disk).
+**Disks.** A: to D: are the four MBR partitions, with the same DPB as the CP/M BIOS: 4096 blocks of 2 KB and no reserved tracks. A partition under 16384 sectors gives a select error. Writes are deferred through a single 512-byte block cache, and SETDMA FFFFh flushes it, as the MP/M XIOS interface specifies. Directory checksums are enabled (CKS 8000h, a non-removable disk).
 
-**Loader.** On its first SELDSK, the LDRBIOS reads two different blocks through the CP/M BIOS, so that the BIOS writes back a deferred block before MPM.SYS overwrites it.
+**EPROM loader.** EPROM segment 1 holds MP/M exactly as MPMLDR leaves it in memory, with C000–FFFF stored at 0000–3FFF (`../../common/definitions.asm` has the layout). The EPROM and the RAM below C000h share one address window, so the loader runs in common RAM, where the boot loader copies it, and copies the image page by page through a buffer to bank 0. A second stage in bank 0 then moves the common part up to C000–FFFF, checks the sum of the whole system and jumps to XDOS. The system must start at 4200h or above.
+
+**MPMLDR.** On its first SELDSK, the LDRBIOS reads two different blocks through the CP/M BIOS, so that the BIOS writes back a deferred block before MPM.SYS overwrites it.
 
 ## Hardware test
 
@@ -122,10 +130,10 @@ To confirm: trigger a scope on INT rising and watch /IORD at the CF connector wh
 
 ## Simulator
 
-`tools/sim/` contains an 8080 core and a model of the board: the latch MMU (EPROM below A19, RAM above), the 8259, the M6242B period interrupt, the SCN2681 channels and counter/timer, and a CF card. The core refuses opcodes the 8080 does not have. `make test` boots `../cpm22.bin` as the boot loader leaves the machine (latch 80h), runs MPMLDR, and then runs PIP with verify (also of the 84 KB `ZORK1.DAT`, which is bigger than PIP's buffer), ERA, DUMP and TOD. With `NCONS=2` it also runs PIP on both consoles at once. It then checks the resulting files on the image and the tick rate. It models the board's CF fault: an `IN` from the card right before an interrupt is acknowledged reads 00h (`--cf-glitch N`: 1 in N times, default 1; 0 for an ideal board). To see the console output, add `--verbose`; `--rtc-stopped` starts with the RTC STOP bit set:
+`tools/sim/` contains an 8080 core and a model of the board: the latch MMU (EPROM below A19, RAM above), the 8259, the M6242B period interrupt, the SCN2681 channels and counter/timer, and a CF card. The core refuses opcodes the 8080 does not have. `make test` resets the board with `../eprom.bin` and runs three times: it lets the boot menu time out, presses 1, and presses 2 and starts MP/M with MPMLDR. In MP/M it then runs PIP with verify (also of the 84 KB `ZORK1.DAT`, which is bigger than PIP's buffer), ERA, DUMP and TOD. With `NCONS=2` (the default) it also runs PIP on both consoles at once. It then checks the resulting files on the image and the tick rate. It models the board's CF fault: an `IN` from the card right before an interrupt is acknowledged reads 00h (`--cf-glitch N`: 1 in N times, default 1; 0 for an ideal board). To see the console output, add `--verbose`; `--rtc-stopped` starts with the RTC STOP bit set:
 
 ```bash
-python3 tools/sim/mpmtest.py --verbose mpm.img ../cpm22.bin
+python3 tools/sim/mpmtest.py --verbose --boot wait mpm.img ../eprom.bin
 ```
 
 ## Known limitations
@@ -134,4 +142,3 @@ python3 tools/sim/mpmtest.py --verbose mpm.img ../cpm22.bin
 * `NCONS=2` and `TICKSRC=duart` need 2681 registers 8–15, which only the revised IO board decodes (see Hardware findings). They are tested in the simulator only so far.
 * Console input is polled: characters typed while a program is busy with the disk can be lost once the 2681's FIFO is full.
 * The PS/2 keyboard (8042) and the VGA card are not used. A console on them can be added once they exist.
-* The DPB uses DSM = 4063, carried over from the CP/M BIOS, but the cpmtools diskdef implies 4091 blocks. This is the existing CP/M layout and was left unchanged.

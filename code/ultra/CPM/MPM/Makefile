@@ -1,8 +1,9 @@
 # MP/M II for the POLON 7880 (8080)
 #
-#   make            MPMLDR.COM, MPM.SYS (and SYSTEM.DAT)
-#   make image      mpm.img: the CP/M 2.2 boot disk with MP/M II and the
+#   make            MPMLDR.COM, MPM.SYS (and SYSTEM.DAT), the EPROM loader
+#   make image      mpm.img: disk for CP/M 2.2 and MP/M II, with the
 #                   programs and games of the CP/M image (../poloncpm.img)
+#   make rom        what ../eprom.bin needs: MPM.SYS and the EPROM loader
 #   make test-image mpm-test.img: mpm.img plus hardware tests (MMUTEST, RAMTEST, CFTEST, PORTTEST)
 #   make map        print the MP/M II memory map
 #   make test       boot the image in the simulator (tools/sim) and check it
@@ -14,10 +15,11 @@
 #        cpmtools (mkfs.cpm, cpmcp, cpmchattr) for the disk image.
 #
 # The board settings below go into both the XIOS and MPM.SYS.  Override
-# on the command line, e.g.  make NCONS=2 TICKSRC=duart
+# on the command line, e.g.  make NCONS=1 TICKSRC=duart; for the EPROM do
+# that in the directory above, which passes them on.
 
 TICKSRC ?= rtc                  # rtc: M6242B on IR3 (64 Hz); duart: SCN2681 timer on IR2
-NCONS   ?= 1                    # consoles: 1 = DUART A, 2 = DUART A + B
+NCONS   ?= 2                    # consoles: 1 = DUART A, 2 = DUART A + B
 BAUDB   ?= 9600                 # DUART channel B baud rate (channel A keeps the BIOS's)
 NBANKS  ?= 7                    # user memory banks (48K TPA each)
 RSPS    ?= ABORT SCHED SPOOL MPMSTAT
@@ -45,7 +47,7 @@ BUILD    := build
 ASL      := asl
 P2BIN    := p2bin
 PYTHON   := python3
-DISKFMT  := polon-2k-8m
+DISKFMT  := polon-2k-8m-rom
 
 XIOS_DEFS := NCONS=$(strip $(NCONS)),BAUDB=$(strip $(BAUDB)),TICKS=$(strip $(TICKS)),TICKSRC=$(TICKSRC_N),NBANKS=$(strip $(NBANKS)),COMMON=0$(strip $(COMMON))H
 
@@ -59,9 +61,9 @@ SYS_MODULES := RESBDOS.SPR XDOS.SPR BNKBDOS.SPR BNKXDOS.SPR TMP.SPR
 # settings, so that changing one on the command line rebuilds
 SETTINGS := $(BUILD)/settings.$(strip $(NCONS))-$(strip $(BAUDB))-$(strip $(TICKS))-$(TICKSRC_N)-$(strip $(NBANKS))-$(subst $(space),_,$(strip $(RSPS)))
 
-.PHONY: all image test-image map fetch test clean distclean
+.PHONY: all rom image test-image map fetch test test-wait test-1 test-2 clean distclean
 
-all: MPMLDR.COM MPM.SYS $(BUILD)/MMUTEST.COM $(BUILD)/RAMTEST.COM $(BUILD)/CFTEST.COM $(BUILD)/PORTTEST.COM
+all: rom MPMLDR.COM $(BUILD)/MMUTEST.COM $(BUILD)/RAMTEST.COM $(BUILD)/CFTEST.COM $(BUILD)/PORTTEST.COM
 
 #--------------------------------------------------------------------------
 # DRI distribution (MP/M II V2.1): GENSYS modules, MPMLDR.COM, utilities
@@ -95,6 +97,15 @@ $(BUILD)/bnkxios_%.bin: $(XIOS_SRC) $(SETTINGS)
 
 $(BUILD)/BNKXIOS.SPR: $(BUILD)/bnkxios_0000.bin $(BUILD)/bnkxios_0100.bin tools/mkspr.py
 	$(PYTHON) tools/mkspr.py $(BUILD)/bnkxios_0000.bin $(BUILD)/bnkxios_0100.bin $@
+
+#--------------------------------------------------------------------------
+# EPROM loader: starts the MP/M image in the EPROM (see ../mkrom.py)
+#--------------------------------------------------------------------------
+rom: MPM.SYS $(BUILD)/mpmboot.bin
+
+$(BUILD)/mpmboot.bin: mpmboot_8080.asm ../../common/definitions.asm | $(BUILD)
+	$(ASL) -q -cpu 8080 -L -OLIST $(BUILD)/mpmboot.lst -o $(BUILD)/mpmboot.p mpmboot_8080.asm
+	$(P2BIN) -q -l '$$ff' $(BUILD)/mpmboot.p $@
 
 #--------------------------------------------------------------------------
 # LDRBIOS at 1700H, overlaid on DRI's MPMLDR.COM
@@ -149,11 +160,13 @@ map: MPM.SYS
 	@cat $(BUILD)/mpm.map
 
 #--------------------------------------------------------------------------
-# Disk image: CP/M 2.2 boot partition with MPMLDR.COM, MPM.SYS and the
-# MP/M II utilities.  Boot CP/M, then type MPMLDR.
+# Disk image: files only, for CP/M 2.2 and MP/M II (both start from the
+# EPROM).  MPMLDR.COM and MPM.SYS are there to try a new MPM.SYS: boot CP/M,
+# then type MPMLDR.
 #--------------------------------------------------------------------------
-../cpm22.bin:
-	$(MAKE) -C .. cpm22.bin
+../eprom.bin: FORCE
+	$(MAKE) -C .. eprom.bin
+FORCE:
 
 image: mpm.img
 test-image: mpm-test.img
@@ -178,7 +191,7 @@ COMPAT ?= ZORK1.COM:3
 # $(call mkimage,image,extra dirs,extra files,more files from MPM/)
 define mkimage
 	rm -f $(1)
-	cd .. && mkfs.cpm -f $(DISKFMT) -b cpm22.bin MPM/$(1)
+	cd .. && mkfs.cpm -f $(DISKFMT) MPM/$(1)
 	cd .. && cpmcp -f $(DISKFMT) MPM/$(1) ./filesystem/* 0:
 	for d in $(2); do \
 		[ -d ../$$d ] || { echo "skipping missing ../$$d"; continue; }; \
@@ -208,7 +221,7 @@ define mkimage
 	done
 endef
 
-IMAGE_DEPS := ../cpm22.bin MPMLDR.COM MPM.SYS SYSTEM.DAT $(DIST)/.unpacked Makefile
+IMAGE_DEPS := MPMLDR.COM MPM.SYS SYSTEM.DAT $(DIST)/.unpacked Makefile
 
 IMAGE_EXTRA := $(addprefix ../,$(EXTRA_FILES)) \
 	$(wildcard $(addprefix ../,$(addsuffix /*,$(EXTRA_DIRS))))
@@ -221,12 +234,15 @@ mpm-test.img: $(IMAGE_DEPS) $(IMAGE_EXTRA) $(TEST_TOOLS)
 	$(call mkimage,$@,$(EXTRA_DIRS),$(EXTRA_FILES),$(TEST_TOOLS))
 
 #--------------------------------------------------------------------------
-# Boot CP/M -> MPMLDR -> MP/M II in a simulated POLON 7880 and run a short
-# session (file copy, CP/M program in a user bank).
+# Boot MP/M II and CP/M from the EPROM in a simulated POLON 7880 and run a
+# short session (file copy, CP/M program in a user bank).
 #--------------------------------------------------------------------------
-test: mpm.img
-	$(PYTHON) tools/sim/mpmtest.py --consoles $(strip $(NCONS)) \
-		--ticksrc $(strip $(TICKSRC)) --ticks $(strip $(TICKS)) mpm.img ../cpm22.bin
+test: test-wait test-1 test-2			# make -j3 test: at the same time
+
+# at the boot menu: wait, press 1 (MP/M), press 2 (CP/M, then MPMLDR)
+test-wait test-1 test-2: test-%: mpm.img ../eprom.bin
+	$(PYTHON) tools/sim/mpmtest.py --boot $* --consoles $(strip $(NCONS)) \
+		--ticksrc $(strip $(TICKSRC)) --ticks $(strip $(TICKS)) mpm.img ../eprom.bin
 
 #--------------------------------------------------------------------------
 clean:

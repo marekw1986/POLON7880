@@ -7,15 +7,17 @@ above), the 8259 in 8080 CALL mode, the M6242B period interrupt, the
 SCN2681 channels (polled) and counter/timer, and a CF card.  It is a
 test aid, not a cycle-exact emulator: timing is approximate.
 
-The test puts the disk image into partition 1 of a CF card image, runs
-the real CP/M 2.2 BIOS (cpm22.bin) from its cold start as the boot
-loader leaves the machine (latch 80H), types MPMLDR at the CP/M prompt,
-waits for the MP/M prompt and then runs a session that copies a file
-with PIP (deferred writes, user-bank DMA), runs a CP/M .COM in a user
-bank and checks the files written to the card image.
+The test puts the disk image into partition 1 of a CF card image and
+resets the board with the EPROM image (eprom.bin), so that the boot
+loader runs.  At its menu it waits (--boot wait: MP/M starts by itself
+after 5 s), or presses 1 (MP/M) or 2 (CP/M).  In CP/M it warm boots, copies
+a file with PIP and starts MP/M with MPMLDR from the card.  In MP/M it then
+runs a session that copies a file with PIP (deferred writes, user-bank
+DMA), runs a CP/M .COM in a user bank and checks the files written to the
+card image.
 
-  mpmtest.py mpm.img cpm22.bin [--consoles N] [--ticksrc rtc|duart]
-             [--ticks N] [--rtc-stopped] [--verbose]
+  mpmtest.py mpm.img eprom.bin [--boot wait|1|2] [--consoles N]
+             [--ticksrc rtc|duart] [--ticks N] [--rtc-stopped] [--verbose]
 """
 
 import argparse
@@ -29,8 +31,8 @@ from polon import Board, CPU_HZ   # noqa: E402
 from i8080 import Trap            # noqa: E402
 
 PART_LBA = 2048
-PART_SECTORS = 16384          # 8 MB partition (polon-2k-8m)
-DIR_OFFSET = 17 * 512         # 17 reserved tracks of 512 bytes
+PART_SECTORS = 16384          # 8 MB partition (polon-2k-8m-rom)
+DIR_OFFSET = 0                # no reserved tracks
 
 
 def make_cf(img):
@@ -46,7 +48,7 @@ def make_cf(img):
 
 
 def read_file(part, name, user=0):
-    """Read a file from a polon-2k-8m CP/M file system image."""
+    """Read a file from a polon-2k-8m-rom CP/M file system image."""
     base, ext = name.upper().split('.')
     want = (base.ljust(8) + ext.ljust(3)).encode()
     extents = []
@@ -100,7 +102,9 @@ class Session:
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('image')
-    ap.add_argument('cpm')
+    ap.add_argument('eprom')
+    ap.add_argument('--boot', choices=('wait', '1', '2'), default='wait',
+                    help='at the boot menu: wait, or press this key')
     ap.add_argument('--consoles', type=int, default=1)
     ap.add_argument('--ticksrc', choices=('rtc', 'duart'), default='rtc')
     ap.add_argument('--ticks', type=int, default=64)
@@ -114,22 +118,30 @@ def main(argv=None):
 
     img = Path(a.image).read_bytes()
     cf = make_cf(img)
-    b = Board(cf, echo=a.verbose, rtc_cf=0x06 if a.rtc_stopped else 0x04)
-    cpm = Path(a.cpm).read_bytes()
-    # as the boot loader leaves it: latch 80H (EPROM below C000H, RAM
-    # segment 8 above), CP/M loaded at D600H, jump to the BIOS cold start
-    b.set_latch(0x80)
-    b.mem[0x8D600:0x8D600 + len(cpm)] = cpm
-    b.cpu.pc = 0xEC00
-    b.cpu.sp = 0xFFDF
+    b = Board(cf, echo=a.verbose, rtc_cf=0x06 if a.rtc_stopped else 0x04,
+              eprom=Path(a.eprom).read_bytes())
     b.cf_glitch = a.cf_glitch
     part0 = cf[PART_LBA * 512:(PART_LBA + PART_SECTORS) * 512]
     big = read_file(part0, 'ZORK1.DAT') is not None
     t = Session(b, a.verbose)
     t0 = time.time()
     try:
-        t.wait('A', 'CRC: 0x')
-        t.cmd('A', 'A>', 'MPMLDR')
+        t.wait('A', 'Choose system:')
+        t.wait('A', 'Starting MP/M in 5')
+        t_menu = b.cpu.cycles
+        if a.boot == '2':
+            t.send('A', '2')
+            t.wait('A', 'Loading CP/M')
+            t.wait('A', 'CRC: 0x')
+            t.cmd('A', 'A>', 'PIP CPM.SPR=BNKXIOS.SPR[V]')    # ends in a warm boot
+            t.cmd('A', 'A>', 'MPMLDR')
+        else:
+            if a.boot == '1':
+                t.send('A', 'x1')                             # x: no such choice
+            t.wait('A', 'Loading MP/M')
+            menu = (b.cpu.cycles - t_menu) / CPU_HZ
+            if not (4.9 < menu < 5.2 if a.boot == 'wait' else menu < 0.5):
+                raise AssertionError('MP/M started %.1f s after the menu' % menu)
         t.wait('A', 'POLON 7880 MP/M II XIOS')
         # SYSTEMINIT is done: from here on the tick source runs
         t_ticks0 = b.rtc.ticks if a.ticksrc == 'rtc' else b.duart.ticks
@@ -154,6 +166,8 @@ def main(argv=None):
         return 1
     part = cf[PART_LBA * 512:(PART_LBA + PART_SECTORS) * 512]
     checks = [('COPY.SPR', 'BNKXIOS.SPR')]
+    if a.boot == '2':
+        checks += [('CPM.SPR', 'BNKXIOS.SPR')]
     if big:
         checks += [('BIG.DAT', 'ZORK1.DAT')]
     if a.consoles > 1:
@@ -168,6 +182,10 @@ def main(argv=None):
         print('FAIL: DUMP.PRL was not erased')
         ok = False
     out = b.ser['A'].out.decode('latin1')
+    boot = out[:out.index('Loading ')].replace('\r\n', '')
+    if '\r' in boot or '\n' in boot:
+        print('FAIL: a boot loader line does not end in CR LF')
+        ok = False
     if 'ERROR' in out or 'Err' in out:
         print('FAIL: an error message on the console')
         ok = False

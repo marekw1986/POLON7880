@@ -167,40 +167,142 @@ LOG_PARTITION_TABLE:
         CALL NEWLINE
         JMP $
 CHECK_PARTITION1_SIZE:
-		; Check if partition 1 is larger than 16kB (32 sectors)
-		LXI D, LOAD_BASE+446+12		; First partition size
+		; Partition 1 must hold a full 8 MB drive: 16384 (4000H) sectors
+		LXI D, LOAD_BASE+446+13		; First partition size, bits 8-15
 		LDAX D
-		CPI 32						; Check least significant byte
-		JZ BOOT_CPM ;PRINT_BOOT_OPTIONS		; It is equal. Good enough.
-		JNC BOOT_CPM ;PRINT_BOOT_OPTIONS		; It is bigger
+		CPI 40H
+		JNC CHECK_OLD_FORMAT
 		INX D
-		LDAX D
+		LDAX D						; bits 16-23
 		ORA A
-		JNZ BOOT_CPM ;PRINT_BOOT_OPTIONS
+		JNZ CHECK_OLD_FORMAT
 		INX D
-		LDAX D
+		LDAX D						; bits 24-31
 		ORA A
-		JNZ BOOT_CPM ;PRINT_BOOT_OPTIONS
-		INX D
-		LDAX D
-		ORA A
-		JNZ BOOT_CPM ;PRINT_BOOT_OPTIONS
+		JNZ CHECK_OLD_FORMAT
 		CALL IPUTS
-		DB 'ERROR: partition 1 < 16kB'
+		DB 'ERROR: partition 1 < 8MB'
 		DB 00H
 		CALL NEWLINE
 		JMP $
-        
+
+CHECK_OLD_FORMAT:
+		; Cards made for the system on CF start with the CCP (a JMP), where
+		; the directory is now. Writing to such a card would destroy it.
+		CALL READ_PARTITION1
+		JNZ CF_FAILED
+		LDA LOAD_BASE
+		CPI 0C3H
+		JNZ CHOOSE_SYSTEM
+		CALL IPUTS
+		DB 'ERROR: old card format (CP/M on card)'
+		DB 00H
+		CALL NEWLINE
+		JMP $
+
+MENU_SECONDS	EQU 5					; time to choose, 1-9
+MENU_POLLS		EQU 40157				; polls of 51 clocks in a second at 2.048 MHz
+
+CHOOSE_SYSTEM:
+		; Forget what came in before the question, such as noise from a reset.
+		; The 2681 holds at most 4 characters.
+		MVI C, 4
+MENU_DRAIN:
+		IN SCC2681_SRA
+		ANI RxRDY_MASK
+		JZ MENU_PRINT
+		IN SCC2681_RHRA
+		DCR C
+		JNZ MENU_DRAIN
+MENU_PRINT:
+		CALL IPUTS
+		DB 'Choose system:'
+		DB 00H
+		CALL NEWLINE
+		CALL IPUTS
+		DB '1. MP/M (default)'
+		DB 00H
+		CALL NEWLINE
+		CALL IPUTS
+		DB '2. CP/M'
+		DB 00H
+		CALL NEWLINE
+		CALL IPUTS
+		DB 'Starting MP/M in'
+		DB 00H
+		MVI C, MENU_SECONDS
+MENU_SECOND:
+		MVI A, 20H
+		CALL OUT_CHAR
+		MOV A, C
+		ADI 30H
+		CALL OUT_CHAR
+		LXI D, MENU_POLLS
+MENU_POLL:
+		IN SCC2681_SRA
+		ANI RxRDY_MASK
+		JNZ MENU_KEY
+MENU_NEXT:
+		DCX D
+		MOV A, D
+		ORA E
+		JNZ MENU_POLL
+		DCR C
+		JNZ MENU_SECOND
+		JMP BOOT_MPM
+MENU_KEY:
+		IN SCC2681_RHRA
+		ANI 7FH
+		CPI 31H							; '1'
+		JZ BOOT_MPM
+		CPI 32H							; '2'
+		JZ BOOT_CPM
+		JMP MENU_NEXT					; any other key: keep counting
+
+BOOT_MPM:
+		CALL NEWLINE
+		CALL IPUTS
+		DB 'Loading MP/M'
+		DB 00H
+		CALL NEWLINE
+		; The MP/M loader has to switch the EPROM off below C000H, so it runs
+		; in RAM. It starts with a JMP.
+		LXI B, ROM_MPMBOOT_SIZE         ;BYTES TO TRANSFER
+		LXI D, ROM_MPMBOOT              ;SOURCE
+		LXI H, MPMBOOT_ADDR             ;DESTINATION
+		CALL MEMCOPY
+		LDA MPMBOOT_ADDR
+		CPI 0C3H
+		JZ MPMBOOT_ADDR
+		CALL IPUTS
+		DB 'ERROR: no MP/M in EPROM'
+		DB 00H
+		CALL NEWLINE
+		JMP $
+
 BOOT_CPM:
-		DI
-        CALL LOAD_PARTITION1
-        JNZ CF_FAILED
-        CALL NEWLINE
-        CALL IPUTS
-        DB 'Load successfull.'
-        DB 00H
-        CALL NEWLINE
-        JMP BIOS_ADDR
+		CALL NEWLINE
+		CALL IPUTS
+		DB 'Loading CP/M'
+		DB 00H
+		CALL NEWLINE
+		LXI B, ROM_IMAGE_SIZE           ;BYTES TO TRANSFER
+		LXI D, ROM_IMAGE                ;SOURCE
+		LXI H, LOAD_BASE                ;DESTINATION
+		CALL MEMCOPY
+		LDA BIOS_ADDR                   ; The BIOS starts with a JMP. Its CRC
+		CPI 0C3H                        ; check can only run if it is there.
+		JZ JUMP_TO_CPM
+		CALL IPUTS
+		DB 'ERROR: no CP/M in EPROM'
+		DB 00H
+		CALL NEWLINE
+		JMP $
+JUMP_TO_CPM:
+		IN SCC2681_SRA					; the BIOS resets the transmitter:
+		ANI TxEMT_MASK					; let the last character out first
+		JZ JUMP_TO_CPM
+		JMP BIOS_ADDR
 
 		;INCL "fonts1.asm"
 		;INCL "ps2_scancodes.asm"

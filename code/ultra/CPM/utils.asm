@@ -29,8 +29,8 @@ MC_LOOP:
 NEWLINE:
 		MVI A, 0DH
 		CALL OUT_CHAR
-		;MVI A, 0AH					; Comment out when LF implementation
-		;CALL OUT_CHAR				; in VDP will be ready
+		MVI A, 0AH
+		CALL OUT_CHAR
 		RET
 		
 PRN_ZERO_EX:

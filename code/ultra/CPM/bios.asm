@@ -6,10 +6,7 @@ BIOS	EQU CCP+1600H
 CDISK	EQU	0004H
 IOBYTE	EQU 0003H
 
-; WARNING: The following assumes that CPM_BASE%128 = 0
-WB_NSECTS	EQU		(BIOS_BOOT-CCP)/128					; number of sectors to load
-WB_TRK		EQU		0									; first track now at beginning of partition now
-WB_SEC		EQU		(CCP/128)&03H						; first sector number
+WB_SIZE		EQU		BIOS_BOOT-CCP	; CCP+BDOS, reloaded from the EPROM at warm boot
 
 DEBUG	EQU 0
 
@@ -119,7 +116,7 @@ CPM_CRC_BAD:
 		CALL PRN_BOOT_CRC
 		CALL IPUTS
 		DB '. Image corrupt, halted.'
-		DB CR
+		DB CR, LF
 		DB 00H
 		JMP ENDLESS_LOOP
 CPM_CRC_OK:
@@ -163,7 +160,7 @@ CFVAR_INIT:
 		PUSH H
 		CALL IPUTS
 		DB 'Cold boot procedure entered'
-		DB CR
+		DB CR, LF
 		DB 00H
 		POP H
 		POP D
@@ -172,7 +169,7 @@ CFVAR_INIT:
 	ENDIF
 		CALL IPUTS
 		DB 'Running CP/M 2.2'
-		DB CR
+		DB CR, LF
 		DB 00H
 		CALL IPUTS
 		DB 'CRC: 0x'
@@ -180,7 +177,7 @@ CFVAR_INIT:
 		CALL PRN_BOOT_CRC
 		CALL IPUTS
 		DB ' OK'
-		DB CR
+		DB CR, LF
 		DB 00H
 		XRA A
 		STA IOBYTE
@@ -210,7 +207,7 @@ BIOS_WBOOT_PROC:
         JZ BIOS_WBOOT_FLUSH_OK
         CALL IPUTS
         DB 'WARNING: deferred write flush failed on warm boot.'
-        DB CR
+        DB CR, LF
         DB 00H
 BIOS_WBOOT_FLUSH_OK:
 	IF DEBUG > 0
@@ -220,7 +217,7 @@ BIOS_WBOOT_FLUSH_OK:
 		PUSH H
 		CALL IPUTS
 		DB 'WBOOT procedure entered'
-		DB CR
+		DB CR, LF
 		DB 00H
 		POP H
 		POP D
@@ -230,65 +227,25 @@ BIOS_WBOOT_FLUSH_OK:
 	IF 0
 		CALL IPUTS
 		DB 'Wboot not implemented!'
-		DB CR
+		DB CR, LF
         DB 00H
         JMP $
     ENDIF
-		MVI C, 0
-		CALL BIOS_SELDSK
-		LXI B, WB_TRK
-		CALL BIOS_SETTRK
-		LXI B, WB_SEC
-		CALL BIOS_SETSEC
-		LXI B, CCP
-		CALL BIOS_SETDMA
-		LXI B, WB_NSECTS
-BIOS_WBOOT_LOOP:
-		PUSH B	; Save remaining sector count
-		CALL BIOS_READ
-		ORA A
-		JZ BIOS_WBOOT_SEC_OK
-		CALL IPUTS
-		DB 'ERROR: WBOOT FAILED. HALTING.'
-		DB CR
-		DB '*** PRESS RESET TO REBOOT ***'
-		DB CR
-		DB 00H
-		JMP $
-BIOS_WBOOT_SEC_OK:
-		; Advance the DMA pointer by 128 bytes
-		LHLD DISK_DMA	; HL = last used DMA address
-		MOV A, L
-		ADI 80H
-		MOV L, A
-		MOV A, H
-		ACI 00H
-		MOV H, A
-		MOV B, H
-		MOV C, L	; BC = HL
-		CALL BIOS_SETDMA
-		LDA DISK_SECTOR		; A = last used sector number (low byte only for 0..3)
-		INR A
-		ANI 03H				; if A+1 = 4 then A=0
-		JNZ BIOS_WBOOT_SEC	; if A+1 !=4 then do not advance the track number
-		; Advance to the next track
-		PUSH H
-		LHLD DISK_TRACK
-		MOV B, H
-		MOV C, L
-		POP H
-		INX B
-		CALL BIOS_SETTRK
-		XRA A 			; sett A=0 for first sector on new track
-BIOS_WBOOT_SEC:
-		MVI B, 00H
-		MOV C, A
-		CALL BIOS_SETSEC
-		POP B				; BC = remaining sector counter value
-		DCX B				; BC--
-		MOV A, B
-		ORA C
-		JNZ BIOS_WBOOT_LOOP
+		; Reload the CCP and BDOS from the EPROM. While it is visible, RAM below
+		; C000H is not: this code, its stack and the destination are all above,
+		; and interrupts are off.
+		MVI A, MMU_ROM0
+		OUT PORT_74273
+		NOP
+		NOP
+		LXI D, ROM_IMAGE
+		LXI H, CCP
+		LXI B, WB_SIZE
+		CALL MEMCOPY
+		MVI A, MMU_RAM
+		OUT PORT_74273
+		NOP
+		NOP
 		; Fall through into GOCPM
 GOCPM:
 		MVI A, 0C3H ;C3 is a jump instruction
@@ -374,7 +331,7 @@ BIOS_HOME_PROC:
 		PUSH H
 		CALL IPUTS
 		DB 'HOME procedure entered'
-		DB CR
+		DB CR, LF
 		DB 00H
 		POP H
 		POP D
@@ -571,8 +528,7 @@ BIOS_READ_PROC_GET_SECT:
 		CALL HEXDUMP_A
 		MOV A, E
 		CALL HEXDUMP_A
-		MVI A, CR
-		CALL OUT_CHAR
+		CALL NEWLINE
 	IF 0
 		PUSH D
 		CALL IPUTS
@@ -582,8 +538,7 @@ BIOS_READ_PROC_GET_SECT:
 		PUSH D
 		MVI B, 80H
 		CALL HEXDUMP
-		MVI A, CR
-		CALL OUT_CHAR
+		CALL NEWLINE
 		POP D
 	ENDIF
 	ENDIF
@@ -602,8 +557,7 @@ BIOS_READ_PROC_GET_SECT:
 		MOV E, L
 		MVI B, 80H
 		CALL HEXDUMP
-		MVI A, CR
-		CALL OUT_CHAR
+		CALL NEWLINE
 	ENDIF
         JMP BIOS_READ_PROC_RET_OK
 BIOS_READ_PROC_RET_ERR
@@ -634,7 +588,7 @@ BIOS_WRITE_PROC:
 		PUSH H
 		CALL IPUTS
 		DB 'WRITE procedure entered'
-		DB CR
+		DB CR, LF
 		DB 00H
 		POP H
 		POP D
@@ -1000,7 +954,7 @@ PRINT_DISK_DEBUG
 		CALL PRINT_COLON
 		CALL PRINT_STACK_POINTER
 		CALL IPUTS
-		DB CR
+		DB CR, LF
 		DB 00H
 		RET
 		
@@ -1029,7 +983,7 @@ PRINT_CFLBA_DEBUG
 		LDA CFLBA0
 		CALL HEXDUMP_A
 		CALL IPUTS
-		DB CR
+		DB CR, LF
 		DB 00H
 		RET
 		
@@ -1089,10 +1043,10 @@ DPBASE:
 				DW	0, 0, 0, 0, DIRBUF, DISKA_DPB, 0, DISKC_ALV
 				DW	0, 0, 0, 0, DIRBUF, DISKA_DPB, 0, DISKD_ALV
 
-DPB_OFF		EQU	0011H		; reserved tracks (boot area)
+DPB_OFF		EQU	0			; no reserved tracks: the system is in the EPROM
 BLS_CF		EQU	2048/512	; CF blocks (tracks) per allocation block
 
-DSM_VAL		EQU	4063
+DSM_VAL		EQU	4095		; whole 8 MB, CFLDPARTADDR refuses smaller partitions
 ALVSIZ		EQU	(DSM_VAL/8)+1	; bytes in an allocation vector
 
 DISKA_DPB:
@@ -1130,6 +1084,10 @@ BIOS_STACK		EQU	0FFE0H
 
 	IF CCP <> LOAD_BASE
 		error "CCP differs from LOAD_BASE, where the boot loader puts it!"
+	ENDIF
+
+	IF SYS_CRC+2-CCP > ROM_IMAGE_SIZE
+		error "System larger than ROM_IMAGE_SIZE!"
 	ENDIF
 
 	IF $ < BIOS_BOOT

@@ -104,6 +104,11 @@ class CF:
                 self.reads += 1
                 if self.busy_rd:
                     self.busy = self.rng.randrange(self.busy_rd + 1)
+            elif v == 0xEC:                   # identify (boot loader)
+                self.buf = bytearray(b' ' * 512)
+                self.buf[54:54 + 12] = b'ISUMALET DC '   # byte-swapped
+                self.pos = 0
+                self.mode = 'r'
             elif v == 0x30:
                 l = self.lba()
                 if (l + 1) * 512 > len(self.img):
@@ -308,8 +313,10 @@ class DUART2681:
 
 
 class Board:
-    def __init__(self, cfimage, echo=True, rtc_cf=0x04):
-        self.mem = bytearray(b'\xFF' * 0x80000) + bytearray(0x80000)  # EPROM, RAM
+    def __init__(self, cfimage, echo=True, rtc_cf=0x04, eprom=b'', ramseed=0):
+        # EPROM, then RAM with random contents as after power-up
+        self.mem = (bytearray(eprom.ljust(0x80000, b'\xFF'))
+                    + random.Random(ramseed).randbytes(0x80000))
         self.latch = 0x00
         self.off_lo = 0
         self.off_hi = 0

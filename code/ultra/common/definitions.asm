@@ -117,7 +117,28 @@ SCREEN_MAX_Y		EQU		24
 SCREEN_MAX_X		EQU		10
 
 ; CP/M load address: the CCP. Must match CCP in CPM/bios.asm and the origins
-; in CPM/Makefile. The boot loader has it built in: after a change, reflash the
-; EPROM and rewrite the boot tracks of the card together.
+; in CPM/Makefile.
 LOAD_BASE			EQU		0D600H
 BIOS_ADDR           EQU     LOAD_BASE+1600H
+
+; MMU latch (PORT_74273): bits 0-3 = A16-A19 for 0000H-BFFFH, bits 4-7 for
+; C000H-FFFFH. Segments 0-7 are the EPROM, 8-15 the RAM. All three values keep
+; C000H-FFFFH in RAM segment 8.
+MMU_ROM0            EQU     80H         ; 0000H-BFFFH = EPROM segment 0
+MMU_ROM1            EQU     81H         ; 0000H-BFFFH = EPROM segment 1
+MMU_RAM             EQU     88H         ; 0000H-BFFFH = RAM segment 8
+
+; EPROM layout, used by the boot loader, the CP/M BIOS, the MP/M loader and
+; CPM/mkrom.py, which builds the image (CPM/eprom.bin).
+; Segment 0: the boot loader at 0000H, then
+ROM_IMAGE           EQU     1000H       ; CP/M (CPM/cpm22.bin)
+ROM_IMAGE_SIZE      EQU     2200H       ; up to SYSTEM_VARIABLES
+ROM_MPMBOOT         EQU     3200H       ; MP/M loader (CPM/MPM/mpmboot_8080.asm)
+ROM_MPMBOOT_SIZE    EQU     0400H
+; Segment 1: MP/M as it is in memory when it starts; 0000H-3FFFH holds
+; C000H-FFFFH, the rest is at its own address. MP/M must begin at ROM_MPM_LOW
+; or higher: ROM_MPM_HDR is the header, and the RAM there is used for loading.
+ROM_MPM_HDR         EQU     4000H       ; DB 'MPM', first page; DW checksum
+ROM_MPM_LOW         EQU     4200H
+
+MPMBOOT_ADDR        EQU     0C000H      ; where the MP/M loader runs

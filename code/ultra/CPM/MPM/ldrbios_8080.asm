@@ -6,6 +6,9 @@
 ;*  CP/M 2.2 of this board and reads MPM.SYS from the CF card; this
 ;*  BIOS only needs console output and disk reads.
 ;*
+;*  MP/M normally starts from the EPROM (mpmboot_8080.asm), without
+;*  MPMLDR.  This is for trying a new MPM.SYS from the card.
+;*
 ;*  On the first SELDSK it
 ;*    - makes the CP/M BIOS write back a deferred (dirty) CF block,
 ;*      by reading two different blocks through it: MPM.SYS will soon
@@ -24,6 +27,7 @@
 CR      equ     0DH
 LF      equ     0AH
 NDISKS  equ     4
+DSM_VAL equ     4095
 TXMASK  equ     TxEMT_MASK              ; as the CP/M BIOS: wait for TxEMT
 
         org     1700H
@@ -310,12 +314,12 @@ DPBLK:  DW      4                       ; SPT
         DB      4                       ; BSH
         DB      15                      ; BLM
         DB      0                       ; EXM
-        DW      4063                    ; DSM
+        DW      DSM_VAL                 ; DSM
         DW      511                     ; DRM
         DB      0FFH                    ; AL0
         DB      00H                     ; AL1
         DW      0                       ; CKS: none (LDRBDOS has no 8000H flag)
-        DW      17                      ; OFF
+        DW      0                       ; OFF
 
 LDRBIOS_END:                            ; uninitialised data below: not in the file
 SEKDSK:         DS      1
@@ -327,7 +331,7 @@ BUFLBA:         DS      4
 PARTADDR:       DS      16
 DIRBUF:         DS      128
 SCRATCH:        DS      128
-ALV:            DS      (4063 / 8) + 2
+ALV:            DS      (DSM_VAL / 8) + 2
 BLKDAT:         DS      512
 LDRBIOS_TOP:
 
